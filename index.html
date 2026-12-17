@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labyrinth-Wacht</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #12161d; color: #dde3ea;
+    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; }
+  #app { display: flex; gap: 14px; padding: 14px; align-items: flex-start; justify-content: center; min-height: 100%; }
+  #feldBox { position: relative; flex: 0 1 auto; }
+  #feld { display: block; border: 2px solid #2e3846; border-radius: 4px; background: #1a212b;
+    max-width: calc(100vw - 330px); height: auto; cursor: crosshair; }
+  #meldung { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    background: rgba(160, 40, 40, .92); color: #fff; padding: 6px 14px; border-radius: 4px;
+    pointer-events: none; opacity: 0; transition: opacity .25s; white-space: nowrap; }
+  #meldung.zeigen { opacity: 1; }
+  #meldung.gut { background: rgba(40, 120, 60, .92); }
+  aside { width: 290px; flex: 0 0 290px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  .box { background: #1b222c; border: 1px solid #2e3846; border-radius: 6px; padding: 8px 10px; }
+  .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8a97a8; margin: 0 0 6px; }
+  #status { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  #status b { color: #fff; }
+  #turmWahl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .turmKnopf { display: flex; align-items: center; gap: 6px; padding: 5px; background: #232c38; border: 2px solid #2e3846;
+    border-radius: 5px; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+  .turmKnopf:hover { border-color: #4c5d73; }
+  .turmKnopf.aktiv { border-color: #6fd08c; background: #243a2e; }
+  .turmKnopf.teuer { opacity: .5; }
+  .turmKnopf canvas { flex: 0 0 auto; }
+  .turmKnopf small { color: #9aa7b8; display: block; }
+  #steuerung { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button.st { padding: 7px; background: #2a3442; color: #e6ebf1; border: 1px solid #3c4a5d; border-radius: 5px;
+    cursor: pointer; font: inherit; }
+  button.st:hover:not(:disabled) { background: #344255; }
+  button.st:disabled { opacity: .45; cursor: default; }
+  button.st.an { background: #3d5a3f; border-color: #5f8f63; }
+  button.breit { grid-column: span 2; }
+  #info table { width: 100%; border-collapse: collapse; }
+  #info td { padding: 1px 0; }
+  #info td:last-child { text-align: right; color: #fff; }
+  #info .neu { color: #7ddc8f; }
+  #info p { margin: 4px 0; color: #b5c0cd; }
+  #info .knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  #vorschau .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip { font-size: 11px; padding: 2px 6px; border-radius: 10px; background: #263040; display: flex; align-items: center; gap: 4px; }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chip.boss { background: #4a2228; }
+  .hilfe { font-size: 12px; color: #8a97a8; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="feldBox">
+    <canvas id="feld"></canvas>
+    <div id="meldung"></div>
+  </div>
+  <aside>
+    <h1>Labyrinth-Wacht</h1>
+    <div class="box" id="status"></div>
+    <div class="box"><h2>Türme</h2><div id="turmWahl"></div></div>
+    <div class="box" id="info"></div>
+    <div class="box" id="steuerung">
+      <button class="st breit" id="kWelle">Erste Welle starten</button>
+      <button class="st" id="kPause">Pause</button>
+      <button class="st" id="kTempo">Tempo 2×</button>
+      <button class="st breit" id="kNeu">Neustart</button>
+    </div>
+    <div class="box" id="vorschau"></div>
+    <div class="hilfe">
+      Tasten: 1–6 Turm wählen · Esc/Rechtsklick abbrechen · Leertaste Pause ·
+      F Tempo · N nächste Welle · U ausbauen · V verkaufen
+    </div>
+  </aside>
+</div>
+
+<!-- ===================================================================
+     SPIELLOGIK – ohne Zeichnen, ohne DOM. Läuft auch in Node (Tests).
+     =================================================================== -->
+<script id="spiel-logik">
+(function (global) {
+'use strict';
+
+// ---------------------------------------------------------------------
+// KONFIGURATION – hier lässt sich die Balance anpassen.
+// Längen und Reichweiten in Rasterfeldern, Zeiten in Sekunden,
+// Tempo in Feldern pro Sekunde, Rate in Schüssen pro Sekunde.
+// ---------------------------------------------------------------------
+const CONFIG = {
+  raster: { spalten: 30, zeilen: 22, eingangBreite: 4 },
+  start: { geld: 60, leben: 20 },
+  verkaufsQuote: 0.75,
+  punkte: { proLeben: 250 },
+
+  wellen: {
+    anzahl: 40,
+    abstand: 25,            // Sekunden zwischen zwei Wellen
+    hpWachstum: 1.10,       // LP-Faktor pro Welle (exponentiell)
+    kopfgeldWachstum: 1.05, // Kopfgeld-Faktor pro Welle
+    beideWegeAb: 6,         // ab dieser Welle kommen Bodengegner aus beiden Eingängen
+    bossAlle: 10,           // jede n-te Welle ist eine Boss-Welle
+    fruehBonusProSek: 0.5,  // Geld pro übrige Sekunde bei „Nächste Welle jetzt“
+    fruehPunkteProSek: 5,   // Punkte pro übrige Sekunde bei „Nächste Welle jetzt“
+    // Gegnertyp jeder Welle (Boss-Wellen werden automatisch gesetzt)
+    liste: [
+      'normal', 'normal', 'schnell', 'gruppe', 'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'boss',
+      'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'boss',
+      'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'gruppe', 'flieger', 'normal', 'immun', 'boss',
+      'schnell', 'gruppe', 'flieger', 'immun', 'normal', 'schnell', 'flieger', 'gruppe', 'immun', 'boss'
+    ]
+  },
+
+  gegner: {
+    normal:  { name: 'Läufer',      hp: 24, tempo: 1.6, anzahl: 10, abstand: 0.9, kopfgeld: 1, punkte: 10, radius: 0.32, farbe: '#e05a5a' },
+    schnell: { name: 'Flitzer',     hp: 16, tempo: 3.0, anzahl: 10, abstand: 0.6, kopfgeld: 1, punkte: 12, radius: 0.28, farbe: '#f39a3d' },
+    immun:   { name: 'Panzerkäfer', hp: 34, tempo: 1.4, anzahl: 8,  abstand: 1.0, kopfgeld: 2, punkte: 15, radius: 0.34, farbe: '#a66be0', immun: true },
+    gruppe:  { name: 'Schwarm',     hp: 8,  tempo: 1.8, anzahl: 24, abstand: 0.3, kopfgeld: 1, punkte: 4,  radius: 0.2,  farbe: '#f07ab8' },
+    flieger: { name: 'Segler',      hp: 20, tempo: 1.6, anzahl: 8,  abstand: 1.1, kopfgeld: 2, punkte: 14, radius: 0.3,  farbe: '#7cc8f5', flieger: true },
+    boss:    { name: 'Koloss',      hp: 380, tempo: 0.9, anzahl: 1, abstand: 1.0, kopfgeld: 40, punkte: 300, radius: 0.55, farbe: '#b3283a', boss: true }
+  },
+
+  // Jeder Turm hat 5 Stufen. „kosten“ = Preis für Bau (Stufe 1) bzw. Ausbau.
+  tuerme: {
+    basis: {
+      name: 'Kiesel', farbe: '#a7b1bf', boden: true, luft: true, art: 'geschoss', geschossTempo: 12,
+      text: 'Billig und vielseitig. Trifft Boden und Luft.',
+      stufen: [
+        { kosten: 5,  schaden: 5,  reichweite: 3.0, rate: 1.0 },
+        { kosten: 10, schaden: 11, reichweite: 3.2, rate: 1.0 },
+        { kosten: 20, schaden: 23, reichweite: 3.4, rate: 1.1 },
+        { kosten: 40, schaden: 48, reichweite: 3.6, rate: 1.1 },
+        { kosten: 80, schaden: 100, reichweite: 4.0, rate: 1.2 }
+      ]
+    },
+    schnell: {
+      name: 'Hornisse', farbe: '#f2c94e', boden: true, luft: true, art: 'geschoss', geschossTempo: 16,
+      text: 'Sehr hohe Feuerrate, wenig Schaden pro Schuss.',
+      stufen: [
+        { kosten: 12,  schaden: 2,  reichweite: 3.0, rate: 5 },
+        { kosten: 20,  schaden: 4,  reichweite: 3.1, rate: 5.5 },
+        { kosten: 40,  schaden: 8,  reichweite: 3.2, rate: 6 },
+        { kosten: 80,  schaden: 16, reichweite: 3.4, rate: 6.5 },
+        { kosten: 160, schaden: 32, reichweite: 3.6, rate: 7 }
+      ]
+    },
+    kanone: {
+      name: 'Mörser', farbe: '#e0803a', boden: true, luft: false, art: 'geschoss', geschossTempo: 7,
+      text: 'Flächenschaden beim Einschlag. Nur Bodenziele.',
+      stufen: [
+        { kosten: 20,  schaden: 14,  reichweite: 4.0, rate: 0.6, flaeche: 1.3 },
+        { kosten: 30,  schaden: 28,  reichweite: 4.2, rate: 0.6, flaeche: 1.4 },
+        { kosten: 60,  schaden: 56,  reichweite: 4.4, rate: 0.65, flaeche: 1.5 },
+        { kosten: 120, schaden: 112, reichweite: 4.7, rate: 0.65, flaeche: 1.65 },
+        { kosten: 240, schaden: 230, reichweite: 5.0, rate: 0.7, flaeche: 1.8 }
+      ]
+    },
+    flak: {
+      name: 'Habicht', farbe: '#4f9ff0', boden: false, luft: true, art: 'geschoss', geschossTempo: 15,
+      text: 'Hoher Schaden, große Reichweite. Nur Luftziele.',
+      stufen: [
+        { kosten: 20,  schaden: 30,  reichweite: 4.5, rate: 1.0 },
+        { kosten: 30,  schaden: 60,  reichweite: 4.8, rate: 1.0 },
+        { kosten: 60,  schaden: 120, reichweite: 5.1, rate: 1.1 },
+        { kosten: 120, schaden: 240, reichweite: 5.5, rate: 1.1 },
+        { kosten: 240, schaden: 500, reichweite: 6.0, rate: 1.2 }
+      ]
+    },
+    frost: {
+      name: 'Raureif', farbe: '#7fe6f2', boden: true, luft: true, art: 'geschoss', geschossTempo: 10,
+      text: 'Verlangsamt Gegner. Wenig Schaden. Wirkt nicht auf Panzerkäfer.',
+      stufen: [
+        { kosten: 15,  schaden: 1,  reichweite: 3.0, rate: 1.2, verlangsamung: 0.35, dauer: 1.5 },
+        { kosten: 20,  schaden: 2,  reichweite: 3.2, rate: 1.3, verlangsamung: 0.40, dauer: 1.8 },
+        { kosten: 40,  schaden: 4,  reichweite: 3.4, rate: 1.4, verlangsamung: 0.45, dauer: 2.0 },
+        { kosten: 80,  schaden: 8,  reichweite: 3.6, rate: 1.5, verlangsamung: 0.50, dauer: 2.2 },
+        { kosten: 160, schaden: 16, reichweite: 3.9, rate: 1.6, verlangsamung: 0.60, dauer: 2.5 }
+      ]
+    },
+    stampfer: {
+      name: 'Rammbock', farbe: '#b07a44', boden: true, luft: false, art: 'stampfer',
+      text: 'Stößt alle Bodengegner im Umkreis. Kann kurz betäuben.',
+      stufen: [
+        { kosten: 30,  schaden: 10,  reichweite: 1.8, rate: 0.5,  betaeubChance: 0.15, betaeubDauer: 0.5 },
+        { kosten: 40,  schaden: 20,  reichweite: 1.9, rate: 0.55, betaeubChance: 0.20, betaeubDauer: 0.6 },
+        { kosten: 80,  schaden: 40,  reichweite: 2.0, rate: 0.6,  betaeubChance: 0.25, betaeubDauer: 0.7 },
+        { kosten: 160, schaden: 80,  reichweite: 2.2, rate: 0.65, betaeubChance: 0.30, betaeubDauer: 0.85 },
+        { kosten: 320, schaden: 165, reichweite: 2.4, rate: 0.7,  betaeubChance: 0.35, betaeubDauer: 1.0 }
+      ]
+    }
+  }
+};
+
+// ---------------------------------------------------------------------
+// Hilfsfunktionen
+// ---------------------------------------------------------------------
+function erzeugeZufall(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const S2 = Math.SQRT2;
+const RICHTUNGEN = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, S2], [1, -1, S2], [-1, 1, S2], [-1, -1, S2]];
+
+// Distanzfeld (Dijkstra, 8 Richtungen, keine Ecken schneiden) von allen Zielzellen aus.
+function berechneFeld(spalten, zeilen, frei, ziele) {
+  const n = spalten * zeilen;
+  const dist = new Float64Array(n).fill(Infinity);
+  const hIdx = []; const hD = [];
+  function push(i, d) {
+    let k = hIdx.length; hIdx.push(i); hD.push(d);
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (hD[p] <= d) break;
+      hIdx[k] = hIdx[p]; hD[k] = hD[p]; k = p;
+    }
+    hIdx[k] = i; hD[k] = d;
+  }
+  function pop() {
+    const top = hIdx[0], lastI = hIdx.pop(), lastD = hD.pop();
+    const len = hIdx.length;
+    if (len > 0) {
+      let k = 0;
+      while (true) {
+        let c = 2 * k + 1;
+        if (c >= len) break;
+        if (c + 1 < len && hD[c + 1] < hD[c]) c++;
+        if (hD[c] >= lastD) break;
+        hIdx[k] = hIdx[c]; hD[k] = hD[c]; k = c;
+      }
+      hIdx[k] = lastI; hD[k] = lastD;
+    }
+    return top;
+  }
+  for (const z of ziele) if (frei[z]) { dist[z] = 0; push(z, 0); }
+  while (hIdx.length) {
+    const d0 = hD[0];
+    const i = pop();
+    if (d0 > dist[i]) continue;
+    const x = i % spalten, y = (i / spalten) | 0;
+    for (const [dx, dy, c] of RICHTUNGEN) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= spalten || ny >= zeilen) continue;
+      const ni = ny * spalten + nx;
+      if (!frei[ni]) continue;
+      if (dx && dy && (!frei[y * spalten + nx] || !frei[ny * spalten + x])) continue;
+      const nd = d0 + c;
+      if (nd < dist[ni]) { dist[ni] = nd; push(ni, nd); }
+    }
+  }
+  return dist;
+}
+
+// ---------------------------------------------------------------------
+// Spiel
+// ---------------------------------------------------------------------
+class Spiel {
+  constructor(cfg, seed) {
+    this.cfg = cfg || CONFIG;
+    this.seed = seed === undefined ? (Date.now() & 0xffffffff) : seed;
+    this.neustart();
+  }
+
+  neustart() {
+    const c = this.cfg;
+    this.spalten = c.raster.spalten;
+    this.zeilen = c.raster.zeilen;
+    this.zufall = erzeugeZufall(this.seed);
+    const n = this.spalten * this.zeilen;
+    this.belegt = new Int32Array(n).fill(-1);   // Turm-ID oder -1
+    this.gesperrt = new Uint8Array(n);          // Ein- und Ausgänge
+    this.wege = this.erzeugeWege();
+    for (const w of this.wege) for (const z of w.start.concat(w.ziel)) this.gesperrt[z] = 1;
+    this.tuerme = []; this.gegner = []; this.geschosse = []; this.effekte = [];
+    this.turmNachId = new Map();
+    this.naechsteId = 1;
+    this.geld = c.start.geld;
+    this.leben = c.start.leben;
+    this.punkte = 0;
+    this.welle = 0;              // Zahl der gestarteten Wellen
+    this.wellenTimer = 0;
+    this.zustand = 'bereit';     // bereit | läuft | verloren | gewonnen
+    this.spawnListe = [];
+    this.zeit = 0;
+    this.feldVersion = 0;
+    this.statistik = { besiegt: 0, durchgekommen: 0 };
+    this.aktualisiereFelder();
+  }
+
+  idx(x, y) { return y * this.spalten + x; }
+
+  erzeugeWege() {
+    const b = this.cfg.raster.eingangBreite;
+    const z0 = Math.floor(this.zeilen / 2) - Math.floor(b / 2);
+    const s0 = Math.floor(this.spalten / 2) - Math.floor(b / 2);
+    const lr = { name: 'Links → Rechts', start: [], ziel: [], feld: null };
+    const ob = { name: 'Oben → Unten', start: [], ziel: [], feld: null };
+    for (let k = 0; k < b; k++) {
+      lr.start.push(this.idx(0, z0 + k)); lr.ziel.push(this.idx(this.spalten - 1, z0 + k));
+      ob.start.push(this.idx(s0 + k, 0)); ob.ziel.push(this.idx(s0 + k, this.zeilen - 1));
+    }
+    return [lr, ob];
+  }
+
+  freiMaske(extra) {
+    const f = new Uint8Array(this.spalten * this.zeilen);
+    for (let i = 0; i < f.length; i++) f[i] = this.belegt[i] < 0 ? 1 : 0;
+    if (extra) for (const e of extra) f[e] = 0;
+    return f;
+  }
+
+  aktualisiereFelder() {
+    const frei = this.freiMaske();
+    for (const w of this.wege) w.feld = berechneFeld(this.spalten, this.zeilen, frei, w.ziel);
+    this.feldVersion++;
+  }
+
+  zellenFuer(cx, cy) {
+    return [this.idx(cx, cy), this.idx(cx + 1, cy), this.idx(cx, cy + 1), this.idx(cx + 1, cy + 1)];
+  }
+
+  turmAn(x, y) {
+    if (x < 0 || y < 0 || x >= this.spalten || y >= this.zeilen) return null;
+    const id = this.belegt[this.idx(x, y)];
+    return id < 0 ? null : this.turmNachId.get(id) || null;
+  }
+
+  // Prüft einen Bauplatz. Gibt { ok, grund, felder } zurück.
+  pruefeBau(typ, cx, cy) {
+    const def = this.cfg.tuerme[typ];
+    if (!def) return { ok: false, grund: 'Unbekannter Turm' };
+    if (this.zustand === 'verloren' || this.zustand === 'gewonnen') return { ok: false, grund: 'Das Spiel ist vorbei' };
+    if (cx < 0 || cy < 0 || cx + 1 >= this.spalten || cy + 1 >= this.zeilen) return { ok: false, grund: 'Außerhalb des Spielfelds' };
+    const zellen = this.zellenFuer(cx, cy);
+    for (const z of zellen) {
+      if (this.gesperrt[z]) return { ok: false, grund: 'Eingang oder Ausgang' };
+      if (this.belegt[z] >= 0) return { ok: false, grund: 'Platz ist belegt' };
+    }
+    for (const g of this.gegner) {
+      if (g.flieger || g.tot) continue;
+      if (zellen.includes(g.zelle) || zellen.includes(g.zielZelle)) return { ok: false, grund: 'Ein Gegner steht im Weg' };
+    }
+    if (this.geld < def.stufen[0].kosten) return { ok: false, grund: 'Zu wenig Geld' };
+    const frei = this.freiMaske(zellen);
+    const felder = this.wege.map(w => berechneFeld(this.spalten, this.zeilen, frei, w.ziel));
+    for (let i = 0; i < this.wege.length; i++) {
+      if (this.wege[i].start.some(s => felder[i][s] === Infinity)) return { ok: false, grund: 'Der Weg wäre blockiert' };
+    }
+    for (const g of this.gegner) {
+      if (g.flieger || g.tot) continue;
+      const f = felder[g.weg];
+      if (f[g.zelle] === Infinity || f[g.zielZelle] === Infinity) return { ok: false, grund: 'Ein Gegner wäre eingesperrt' };
+    }
+    return { ok: true, felder };
+  }
+
+  baue(typ, cx, cy) {
+    const p = this.pruefeBau(typ, cx, cy);
+    if (!p.ok) return p;
+    const def = this.cfg.tuerme[typ];
+    const turm = {
+      id: this.naechsteId++, typ, cx, cy, x: cx + 1, y: cy + 1,
+      stufe: 0, investiert: def.stufen[0].kosten, abkling: 0, ziel: null, winkel: -Math.PI / 2
+    };
+    this.geld -= def.stufen[0].kosten;
+    for (const z of this.zellenFuer(cx, cy)) this.belegt[z] = turm.id;
+    this.tuerme.push(turm);
+    this.turmNachId.set(turm.id, turm);
+    for (let i = 0; i < this.wege.length; i++) this.wege[i].feld = p.felder[i];
+    this.feldVersion++;
+    return { ok: true, turm };
+  }
+
+  werte(turm) { return this.cfg.tuerme[turm.typ].stufen[turm.stufe]; }
+
+  ausbauKosten(turm) {
+    const st = this.cfg.tuerme[turm.typ].stufen;
+    return turm.stufe + 1 < st.length ? st[turm.stufe + 1].kosten : null;
+  }
+
+  ausbauen(turm) {
+    const k = this.ausbauKosten(turm);
+    if (k === null) return { ok: false, grund: 'Höchste Stufe erreicht' };
+    if (this.geld < k) return { ok: false, grund: 'Zu wenig Geld' };
+    this.geld -= k; turm.investiert += k; turm.stufe++;
+    return { ok: true };
+  }
+
+  verkaufswert(turm) { return Math.floor(turm.investiert * this.cfg.verkaufsQuote); }
+
+  verkaufe(turm) {
+    const i = this.tuerme.indexOf(turm);
+    if (i < 0) return { ok: false, grund: 'Turm nicht gefunden' };
+    this.tuerme.splice(i, 1);
+    this.turmNachId.delete(turm.id);
+    for (const z of this.zellenFuer(turm.cx, turm.cy)) this.belegt[z] = -1;
+    const wert = this.verkaufswert(turm);
+    this.geld += wert;
+    for (const p of this.geschosse) if (p.turm === turm) p.turm = null;
+    this.aktualisiereFelder();
+    return { ok: true, wert };
+  }
+
+  // ----- Wellen -----
+  wellenTyp(nr) {
+    const w = this.cfg.wellen;
+    if (w.bossAlle && nr % w.bossAlle === 0) return 'boss';
+    return w.liste[(nr - 1) % w.liste.length];
+  }
+
+  wellenInfo(nr) {
+    const w = this.cfg.wellen;
+    if (nr < 1 || nr > w.anzahl) return null;
+    const typ = this.wellenTyp(nr);
+    const def = this.cfg.gegner[typ];
+    return {
+      nr, typ, name: def.name, farbe: def.farbe, anzahl: def.anzahl,
+      hp: Math.round(def.hp * Math.pow(w.hpWachstum, nr - 1)),
+      kopfgeld: Math.max(1, Math.round(def.kopfgeld * Math.pow(w.kopfgeldWachstum, nr - 1))),
+      boss: !!def.boss, flieger: !!def.flieger, immun: !!def.immun,
+      beideWege: nr >= w.beideWegeAb
+    };
+  }
+
+  // Startet die nächste Welle. frueh = true: Bonus für übrige Wartezeit.
+  starteNaechsteWelle(frueh) {
+    const w = this.cfg.wellen;
+    if (this.welle >= w.anzahl) return { ok: false, grund: 'Keine Wellen mehr' };
+    if (this.zustand === 'verloren' || this.zustand === 'gewonnen') return { ok: false, grund: 'Das Spiel ist vorbei' };
+    let bonus = 0;
+    if (this.zustand === 'bereit') this.zustand = 'läuft';
+    else if (frueh && this.wellenTimer > 0) {
+      bonus = Math.round(this.wellenTimer * w.fruehBonusProSek);
+      this.geld += bonus;
+      this.punkte += Math.round(this.wellenTimer * w.fruehPunkteProSek);
+    }
+    this.welle++;
+    const info = this.wellenInfo(this.welle);
+    const def = this.cfg.gegner[info.typ];
+    for (let k = 0; k < info.anzahl; k++) {
+      this.spawnListe.push({
+        zeit: this.zeit + k * def.abstand, typ: info.typ,
+        weg: info.beideWege ? k % 2 : 0, welle: this.welle
+      });
+    }
+    this.wellenTimer = this.welle < w.anzahl ? w.abstand : 0;
+    return { ok: true, bonus };
+  }
+
+  erzeugeGegner(typ, wegIndex, wellenNr) {
+    const def = this.cfg.gegner[typ];
+    const w = this.wege[wegIndex];
+    const k = Math.floor(this.zufall() * w.start.length);
+    const start = w.start[k], ziel = w.ziel[k];
+    const g = {
+      id: this.naechsteId++, typ, weg: wegIndex,
+      x: (start % this.spalten) + 0.5, y: Math.floor(start / this.spalten) + 0.5,
+      hp: 0, maxHp: 0,
+      tempo: def.tempo, radius: def.radius,
+      flieger: !!def.flieger, immun: !!def.immun, boss: !!def.boss,
+      kopfgeld: Math.max(1, Math.round(def.kopfgeld * Math.pow(this.cfg.wellen.kopfgeldWachstum, (wellenNr || 1) - 1))),
+      punkte: def.punkte * (wellenNr || 1),
+      langsamT: 0, langsamF: 0, betaeubtT: 0,
+      zelle: start, zielZelle: start, rest: Infinity, tot: false,
+      versatzX: (this.zufall() - 0.5) * 0.36, versatzY: (this.zufall() - 0.5) * 0.36,
+      richtung: 0
+    };
+    g.hp = Math.round(def.hp * Math.pow(this.cfg.wellen.hpWachstum, (wellenNr || 1) - 1));
+    g.maxHp = g.hp;
+    if (g.flieger) {
+      g.zielX = (ziel % this.spalten) + 0.5;
+      g.zielY = Math.floor(ziel / this.spalten) + 0.5;
+      g.versatzX = g.versatzY = 0;
+    }
+    this.gegner.push(g);
+    return g;
+  }
+
+  naechsteZelle(i, feld) {
+    if (feld[i] === Infinity) return -1;
+    const sp = this.spalten, x = i % sp, y = (i / sp) | 0;
+    let beste = -1, wert = Infinity;
+    for (const [dx, dy, c] of RICHTUNGEN) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= sp || ny >= this.zeilen) continue;
+      const ni = ny * sp + nx;
+      if (this.belegt[ni] >= 0 || !(feld[ni] < feld[i])) continue;
+      if (dx && dy && (this.belegt[y * sp + nx] >= 0 || this.belegt[ny * sp + x] >= 0)) continue;
+      const v = feld[ni] + c;
+      if (v < wert) { beste = ni; wert = v; }
+    }
+    return beste;
+  }
+
+  bewegeGegner(g, dt) {
+    if (g.betaeubtT > 0) { g.betaeubtT -= dt; return; }
+    let faktor = 1;
+    if (g.langsamT > 0) { g.langsamT -= dt; faktor = 1 - g.langsamF; if (g.langsamT <= 0) g.langsamF = 0; }
+    let schritt = g.tempo * faktor * dt;
+    if (g.flieger) {
+      const dx = g.zielX - g.x, dy = g.zielY - g.y, d = Math.hypot(dx, dy);
+      if (d <= schritt) { g.x = g.zielX; g.y = g.zielY; this.leck(g); return; }
+      g.x += dx / d * schritt; g.y += dy / d * schritt;
+      g.richtung = Math.atan2(dy, dx);
+      g.rest = d - schritt;
+      return;
+    }
+    const feld = this.wege[g.weg].feld;
+    let sicher = 0;
+    while (schritt > 0 && sicher++ < 8) {
+      const tx = (g.zielZelle % this.spalten) + 0.5, ty = Math.floor(g.zielZelle / this.spalten) + 0.5;
+      const dx = tx - g.x, dy = ty - g.y, d = Math.hypot(dx, dy);
+      if (d > schritt) {
+        g.x += dx / d * schritt; g.y += dy / d * schritt;
+        g.richtung = Math.atan2(dy, dx);
+        break;
+      }
+      g.x = tx; g.y = ty; schritt -= d;
+      g.zelle = g.zielZelle;
+      if (feld[g.zelle] === 0) { this.leck(g); return; }
+      const n = this.naechsteZelle(g.zelle, feld);
+      if (n < 0) break; // kann durch die Bauregel nicht eintreten
+      g.zielZelle = n;
+    }
+    const tx = (g.zielZelle % this.spalten) + 0.5, ty = Math.floor(g.zielZelle / this.spalten) + 0.5;
+    g.rest = feld[g.zielZelle] + Math.hypot(tx - g.x, ty - g.y);
+  }
+
+  leck(g) {
+    if (g.tot) return;
+    g.tot = true;
+    this.statistik.durchgekommen++;
+    this.leben = Math.max(0, this.leben - 1);
+    this.effekte.push({ art: 'leck', x: g.x, y: g.y, r: 0.8, t: 0, ttl: 0.5 });
+    if (this.leben <= 0) this.zustand = 'verloren';
+  }
+
+  schade(g, menge) {
+    if (g.tot) return;
+    g.hp -= menge;
+    if (g.hp <= 0) {
+      g.tot = true;
+      this.geld += g.kopfgeld;
+      this.punkte += g.punkte;
+      this.statistik.besiegt++;
+      this.effekte.push({ art: 'tod', x: g.x, y: g.y, r: g.radius * 2, t: 0, ttl: 0.35, farbe: this.cfg.gegner[g.typ].farbe });
+    }
+  }
+
+  kannTreffen(def, g) { return g.flieger ? def.luft : def.boden; }
+
+  sucheZiel(turm, def, w) {
+    const r2 = w.reichweite * w.reichweite;
+    let beste = null, rest = Infinity;
+    for (const g of this.gegner) {
+      if (g.tot || !this.kannTreffen(def, g)) continue;
+      const dx = g.x - turm.x, dy = g.y - turm.y;
+      if (dx * dx + dy * dy > r2) continue;
+      if (g.rest < rest) { rest = g.rest; beste = g; }
+    }
+    return beste;
+  }
+
+  aktualisiereTurm(t, dt) {
+    const def = this.cfg.tuerme[t.typ];
+    const w = def.stufen[t.stufe];
+    t.abkling -= dt;
+    if (def.art === 'stampfer') {
+      if (t.abkling > 0) return;
+      const r2 = w.reichweite * w.reichweite;
+      let treffer = false;
+      for (const g of this.gegner) {
+        if (g.tot || g.flieger) continue;
+        const dx = g.x - t.x, dy = g.y - t.y;
+        if (dx * dx + dy * dy > r2) continue;
+        treffer = true;
+        this.schade(g, w.schaden);
+        if (!g.tot && !g.immun && !g.boss && this.zufall() < w.betaeubChance) g.betaeubtT = Math.max(g.betaeubtT, w.betaeubDauer);
+      }
+      if (treffer) {
+        t.abkling = 1 / w.rate;
+        this.effekte.push({ art: 'ring', x: t.x, y: t.y, r: w.reichweite, t: 0, ttl: 0.35, farbe: def.farbe });
+      } else t.abkling = 0;
+      return;
+    }
+    const z = t.ziel;
+    if (z && (z.tot || !this.kannTreffen(def, z) ||
+        (z.x - t.x) ** 2 + (z.y - t.y) ** 2 > w.reichweite * w.reichweite)) t.ziel = null;
+    if (!t.ziel) t.ziel = this.sucheZiel(t, def, w);
+    if (!t.ziel) { if (t.abkling < 0) t.abkling = 0; return; }
+    t.winkel = Math.atan2(t.ziel.y - t.y, t.ziel.x - t.x);
+    let sicher = 0;
+    while (t.abkling <= 0 && sicher++ < 10) {
+      t.abkling += 1 / w.rate;
+      this.geschosse.push({
+        x: t.x + Math.cos(t.winkel) * 0.6, y: t.y + Math.sin(t.winkel) * 0.6,
+        ziel: t.ziel, zx: t.ziel.x, zy: t.ziel.y, tempo: def.geschossTempo,
+        schaden: w.schaden, flaeche: w.flaeche || 0, luft: def.luft, boden: def.boden,
+        verlangsamung: w.verlangsamung || 0, dauer: w.dauer || 0,
+        farbe: def.farbe, typ: t.typ, turm: t, tot: false
+      });
+    }
+  }
+
+  aktualisiereGeschoss(p, dt) {
+    if (p.ziel && !p.ziel.tot) { p.zx = p.ziel.x; p.zy = p.ziel.y; }
+    else if (!p.flaeche) { p.tot = true; return; }
+    const dx = p.zx - p.x, dy = p.zy - p.y, d = Math.hypot(dx, dy);
+    const schritt = p.tempo * dt;
+    if (d > schritt + 0.05) { p.x += dx / d * schritt; p.y += dy / d * schritt; return; }
+    p.x = p.zx; p.y = p.zy; p.tot = true;
+    if (p.flaeche > 0) {
+      const r2 = p.flaeche * p.flaeche;
+      for (const g of this.gegner) {
+        if (g.tot || (g.flieger ? !p.luft : !p.boden)) continue;
+        if ((g.x - p.x) ** 2 + (g.y - p.y) ** 2 <= r2) this.schade(g, p.schaden);
+      }
+      this.effekte.push({ art: 'explosion', x: p.x, y: p.y, r: p.flaeche, t: 0, ttl: 0.3, farbe: p.farbe });
+      return;
+    }
+    const g = p.ziel;
+    if (!g || g.tot) return;
+    if (p.verlangsamung > 0 && !g.immun) {
+      const wirkung = g.boss ? p.verlangsamung / 2 : p.verlangsamung;
+      if (wirkung >= g.langsamF || g.langsamT <= 0) g.langsamF = wirkung;
+      g.langsamT = Math.max(g.langsamT, p.dauer);
+    }
+    this.schade(g, p.schaden);
+  }
+
+  // Ein Zeitschritt mit Delta-Zeit dt (Sekunden). Teilt große Schritte auf.
+  aktualisiere(dt) {
+    let rest = Math.min(dt, 1);
+    while (rest > 1e-9) {
+      const h = Math.min(rest, 1 / 60);
+      this.schritt(h);
+      rest -= h;
+    }
+  }
+
+  schritt(dt) {
+    for (const e of this.effekte) e.t += dt;
+    if (this.effekte.length) this.effekte = this.effekte.filter(e => e.t < e.ttl);
+    if (this.zustand !== 'läuft') return;
+    this.zeit += dt;
+    const w = this.cfg.wellen;
+    if (this.welle < w.anzahl) {
+      this.wellenTimer -= dt;
+      if (this.wellenTimer <= 0) this.starteNaechsteWelle(false);
+    }
+    if (this.spawnListe.length) {
+      const bleiben = [];
+      for (const s of this.spawnListe) {
+        if (s.zeit <= this.zeit) this.erzeugeGegner(s.typ, s.weg, s.welle);
+        else bleiben.push(s);
+      }
+      this.spawnListe = bleiben;
+    }
+    for (const g of this.gegner) if (!g.tot) this.bewegeGegner(g, dt);
+    if (this.zustand === 'verloren') return;
+    for (const t of this.tuerme) this.aktualisiereTurm(t, dt);
+    for (const p of this.geschosse) this.aktualisiereGeschoss(p, dt);
+    this.geschosse = this.geschosse.filter(p => !p.tot);
+    this.gegner = this.gegner.filter(g => !g.tot);
+    if (this.welle >= w.anzahl && this.spawnListe.length === 0 && this.gegner.length === 0) {
+      this.zustand = 'gewonnen';
+      this.punkte += this.leben * this.cfg.punkte.proLeben;
+    }
+  }
+
+  // Liste von Punkten entlang des aktuellen Wegs (für Anzeige und Tests).
+  pfad(wegIndex, startZelle) {
+    const w = this.wege[wegIndex];
+    let i = startZelle === undefined ? w.start[Math.floor(w.start.length / 2)] : startZelle;
+    const punkte = [i];
+    let sicher = 0;
+    while (w.feld[i] > 0 && sicher++ < this.spalten * this.zeilen) {
+      i = this.naechsteZelle(i, w.feld);
+      if (i < 0) return null;
+      punkte.push(i);
+    }
+    return punkte;
+  }
+}
+
+global.TD = { CONFIG, Spiel, berechneFeld };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<!-- ===================================================================
+     DARSTELLUNG UND BEDIENUNG
+     =================================================================== -->
+<script>
+(function () {
+'use strict';
+const { CONFIG, Spiel } = window.TD;
+const ZELLE = 24;
+const TYPEN = Object.keys(CONFIG.tuerme);
+
+let spiel = new Spiel(CONFIG);
+let pausiert = false, tempo = 1;
+let bauTyp = null, gewaehlt = null;
+let maus = null; // { fx, fy } in Feldern
+
+const canvas = document.getElementById('feld');
+const ctx = canvas.getContext('2d');
+const B = spiel.spalten * ZELLE, H = spiel.zeilen * ZELLE;
+const dpr = Math.max(1, window.devicePixelRatio || 1);
+canvas.width = B * dpr; canvas.height = H * dpr;
+canvas.style.width = B + 'px';
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+// ---------- Formen ----------
+function vieleck(c, x, y, r, n, drehung) {
+  c.beginPath();
+  for (let k = 0; k < n; k++) {
+    const a = drehung + k * 2 * Math.PI / n;
+    const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    k ? c.lineTo(px, py) : c.moveTo(px, py);
+  }
+  c.closePath();
+}
+
+function zeichneTurmForm(c, typ, x, y, s, winkel) {
+  const f = CONFIG.tuerme[typ].farbe;
+  c.fillStyle = f; c.strokeStyle = '#0d1117'; c.lineWidth = Math.max(1, s * 0.08);
+  switch (typ) {
+    case 'basis': c.beginPath(); c.rect(x - s * 0.5, y - s * 0.5, s, s); break;
+    case 'schnell': vieleck(c, x, y, s * 0.62, 3, -Math.PI / 2); break;
+    case 'kanone': c.beginPath(); c.arc(x, y, s * 0.55, 0, Math.PI * 2); break;
+    case 'flak': vieleck(c, x, y, s * 0.66, 4, 0); break;
+    case 'frost': vieleck(c, x, y, s * 0.6, 6, 0); break;
+    case 'stampfer': vieleck(c, x, y, s * 0.62, 8, Math.PI / 8); break;
+  }
+  c.fill(); c.stroke();
+  if (typ === 'stampfer') {
+    c.beginPath(); c.arc(x, y, s * 0.28, 0, Math.PI * 2); c.strokeStyle = '#3b2714'; c.stroke();
+  } else if (winkel !== undefined) {
+    c.strokeStyle = '#0d1117'; c.lineWidth = Math.max(2, s * (typ === 'kanone' ? 0.24 : 0.14));
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(winkel) * s * 0.7, y + Math.sin(winkel) * s * 0.7); c.stroke();
+  }
+}
+
+function zeichneGegnerForm(c, g, x, y) {
+  const r = g.radius * ZELLE;
+  const farbe = CONFIG.gegner[g.typ].farbe;
+  c.fillStyle = farbe; c.strokeStyle = '#0d1117'; c.lineWidth = 1.5;
+  switch (g.typ) {
+    case 'schnell': vieleck(c, x, y, r * 1.2, 3, g.richtung); break;
+    case 'immun': c.beginPath(); c.rect(x - r, y - r, r * 2, r * 2); break;
+    case 'flieger':
+      c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(x + 4, y + 6, r, r * 0.6, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = farbe;
+      c.beginPath();
+      c.moveTo(x + Math.cos(g.richtung) * r * 1.4, y + Math.sin(g.richtung) * r * 1.4);
+      c.lineTo(x + Math.cos(g.richtung + 2.4) * r * 1.2, y + Math.sin(g.richtung + 2.4) * r * 1.2);
+      c.lineTo(x + Math.cos(g.richtung + Math.PI) * r * 0.4, y + Math.sin(g.richtung + Math.PI) * r * 0.4);
+      c.lineTo(x + Math.cos(g.richtung - 2.4) * r * 1.2, y + Math.sin(g.richtung - 2.4) * r * 1.2);
+      c.closePath(); break;
+    default: c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+  }
+  c.fill(); c.stroke();
+  if (g.boss) { c.strokeStyle = '#ffd36b'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, r + 3, 0, Math.PI * 2); c.stroke(); }
+  if (g.langsamT > 0) { c.strokeStyle = '#7fe6f2'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, r + 1.5, 0, Math.PI * 2); c.stroke(); }
+  if (g.betaeubtT > 0) { c.fillStyle = '#ffe14d'; c.beginPath(); c.arc(x, y - r - 4, 2.5, 0, Math.PI * 2); c.fill(); }
+  if (g.hp < g.maxHp) {
+    const b = Math.max(14, r * 2), q = Math.max(0, g.hp / g.maxHp);
+    c.fillStyle = '#300'; c.fillRect(x - b / 2, y - r - 6, b, 3);
+    c.fillStyle = q > 0.5 ? '#5fd35f' : q > 0.25 ? '#e5c942' : '#e5533d';
+    c.fillRect(x - b / 2, y - r - 6, b * q, 3);
+  }
+}
+
+// ---------- Hintergrund (einmal zeichnen) ----------
+const hintergrund = document.createElement('canvas');
+function baueHintergrund() {
+  hintergrund.width = B * dpr; hintergrund.height = H * dpr;
+  const c = hintergrund.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#1a212b'; c.fillRect(0, 0, B, H);
+  c.strokeStyle = 'rgba(255,255,255,0.045)'; c.lineWidth = 1;
+  c.beginPath();
+  for (let x = 0; x <= spiel.spalten; x++) { c.moveTo(x * ZELLE + 0.5, 0); c.lineTo(x * ZELLE + 0.5, H); }
+  for (let y = 0; y <= spiel.zeilen; y++) { c.moveTo(0, y * ZELLE + 0.5); c.lineTo(B, y * ZELLE + 0.5); }
+  c.stroke();
+  spiel.wege.forEach(w => {
+    w.start.forEach(i => { c.fillStyle = 'rgba(90,200,110,0.28)'; c.fillRect((i % spiel.spalten) * ZELLE, Math.floor(i / spiel.spalten) * ZELLE, ZELLE, ZELLE); });
+    w.ziel.forEach(i => { c.fillStyle = 'rgba(220,80,80,0.28)'; c.fillRect((i % spiel.spalten) * ZELLE, Math.floor(i / spiel.spalten) * ZELLE, ZELLE, ZELLE); });
+  });
+  c.fillStyle = 'rgba(255,255,255,0.5)'; c.font = '10px system-ui, sans-serif'; c.textAlign = 'center';
+  const lr = spiel.wege[0], ob = spiel.wege[1];
+  const zx = i => (i % spiel.spalten + 0.5) * ZELLE, zy = i => (Math.floor(i / spiel.spalten) + 0.5) * ZELLE;
+  c.save(); c.translate(zx(lr.start[0]) - 4, zy(lr.start[0]) + ZELLE * 1.5); c.rotate(-Math.PI / 2); c.fillText('EIN', 0, 4); c.restore();
+  c.save(); c.translate(zx(lr.ziel[0]) + 4, zy(lr.ziel[0]) + ZELLE * 1.5); c.rotate(Math.PI / 2); c.fillText('AUS', 0, 4); c.restore();
+  c.fillText('EIN', zx(ob.start[0]) + ZELLE * 1.5, zy(ob.start[0]) + 4);
+  c.fillText('AUS', zx(ob.ziel[0]) + ZELLE * 1.5, zy(ob.ziel[0]) + 4);
+}
+baueHintergrund();
+
+// ---------- Pfadanzeige (Cache je Feldversion) ----------
+let pfadCache = { version: -1, pfade: [] };
+function pfade() {
+  if (pfadCache.version !== spiel.feldVersion) {
+    pfadCache = { version: spiel.feldVersion, pfade: spiel.wege.map((w, i) => spiel.pfad(i)) };
+  }
+  return pfadCache.pfade;
+}
+
+// ---------- Zeichnen ----------
+function zeichne() {
+  ctx.drawImage(hintergrund, 0, 0, B, H);
+
+  // Wege
+  ctx.setLineDash([4, 6]); ctx.lineWidth = 2;
+  pfade().forEach((p, i) => {
+    if (!p) return;
+    ctx.strokeStyle = i === 0 ? 'rgba(240,210,110,0.28)' : 'rgba(120,200,240,0.28)';
+    ctx.beginPath();
+    p.forEach((z, k) => {
+      const x = (z % spiel.spalten + 0.5) * ZELLE, y = (Math.floor(z / spiel.spalten) + 0.5) * ZELLE;
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Türme
+  for (const t of spiel.tuerme) {
+    const x = t.cx * ZELLE, y = t.cy * ZELLE;
+    ctx.fillStyle = t === gewaehlt ? '#3a4a5e' : '#2a3340';
+    ctx.fillRect(x + 1, y + 1, ZELLE * 2 - 2, ZELLE * 2 - 2);
+    zeichneTurmForm(ctx, t.typ, t.x * ZELLE, t.y * ZELLE, ZELLE * 0.95,
+      CONFIG.tuerme[t.typ].art === 'geschoss' ? t.winkel : undefined);
+    ctx.fillStyle = '#ffe680';
+    for (let k = 0; k <= t.stufe; k++) ctx.fillRect(x + 4 + k * 5, y + ZELLE * 2 - 6, 3, 3);
+  }
+
+  // Gegner: Boden zuerst, Flieger oben
+  for (const g of spiel.gegner) if (!g.flieger) zeichneGegnerForm(ctx, g, (g.x + g.versatzX) * ZELLE, (g.y + g.versatzY) * ZELLE);
+  for (const g of spiel.gegner) if (g.flieger) zeichneGegnerForm(ctx, g, g.x * ZELLE, g.y * ZELLE);
+
+  // Geschosse
+  for (const p of spiel.geschosse) {
+    ctx.fillStyle = p.farbe;
+    ctx.beginPath(); ctx.arc(p.x * ZELLE, p.y * ZELLE, p.flaeche ? 3.5 : 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Effekte
+  for (const e of spiel.effekte) {
+    const q = e.t / e.ttl;
+    ctx.globalAlpha = 1 - q;
+    if (e.art === 'leck') {
+      ctx.strokeStyle = '#ff4d4d'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(e.x * ZELLE, e.y * ZELLE, e.r * ZELLE * (0.5 + q), 0, Math.PI * 2); ctx.stroke();
+    } else if (e.art === 'ring') {
+      ctx.strokeStyle = e.farbe; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(e.x * ZELLE, e.y * ZELLE, e.r * ZELLE * q, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.fillStyle = e.farbe || '#fff';
+      ctx.beginPath(); ctx.arc(e.x * ZELLE, e.y * ZELLE, Math.max(1, e.r * ZELLE * (0.3 + 0.7 * q)), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Auswahl
+  if (gewaehlt) zeichneReichweite(gewaehlt.x, gewaehlt.y, spiel.werte(gewaehlt).reichweite, 'rgba(255,255,255,0.7)');
+
+  // Bauvorschau
+  if (bauTyp && maus) {
+    const { cx, cy } = bauPlatz();
+    const p = spiel.pruefeBau(bauTyp, cx, cy);
+    ctx.fillStyle = p.ok ? 'rgba(80,220,110,0.35)' : 'rgba(235,70,70,0.4)';
+    ctx.fillRect(cx * ZELLE, cy * ZELLE, ZELLE * 2, ZELLE * 2);
+    ctx.globalAlpha = 0.6;
+    zeichneTurmForm(ctx, bauTyp, (cx + 1) * ZELLE, (cy + 1) * ZELLE, ZELLE * 0.95);
+    ctx.globalAlpha = 1;
+    zeichneReichweite(cx + 1, cy + 1, CONFIG.tuerme[bauTyp].stufen[0].reichweite, p.ok ? 'rgba(120,240,140,0.7)' : 'rgba(240,110,110,0.7)');
+  }
+
+  // Hinweise
+  if (spiel.zustand === 'bereit') hinweisOben('Baue dein Labyrinth. Klicke dann auf „Erste Welle starten“.');
+  else if (spiel.zustand === 'verloren') banner('Verloren', `Welle ${spiel.welle} · ${spiel.punkte} Punkte`);
+  else if (spiel.zustand === 'gewonnen') banner('Gewonnen!', `Alle ${CONFIG.wellen.anzahl} Wellen · ${spiel.punkte} Punkte`);
+  else if (pausiert) banner('Pause', 'Leertaste oder „Weiter“ setzt fort.');
+}
+
+function zeichneReichweite(x, y, r, farbe) {
+  ctx.strokeStyle = farbe; ctx.lineWidth = 1.5;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.beginPath(); ctx.arc(x * ZELLE, y * ZELLE, r * ZELLE, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function hinweisOben(text) {
+  ctx.font = '14px system-ui, sans-serif'; ctx.textAlign = 'center';
+  const b = ctx.measureText(text).width + 24;
+  ctx.fillStyle = 'rgba(10,13,18,0.75)';
+  ctx.fillRect(B / 2 - b / 2, ZELLE + 6, b, 26);
+  ctx.fillStyle = '#e6ebf1'; ctx.fillText(text, B / 2, ZELLE + 24);
+}
+
+function banner(titel, text) {
+  ctx.fillStyle = 'rgba(10,13,18,0.72)';
+  ctx.fillRect(0, H / 2 - 44, B, 88);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+  ctx.font = 'bold 28px system-ui, sans-serif'; ctx.fillText(titel, B / 2, H / 2 - 4);
+  ctx.font = '15px system-ui, sans-serif'; ctx.fillStyle = '#c7d0db'; ctx.fillText(text, B / 2, H / 2 + 24);
+}
+
+// ---------- Seitenleiste ----------
+const elStatus = document.getElementById('status');
+const elWahl = document.getElementById('turmWahl');
+const elInfo = document.getElementById('info');
+const elVorschau = document.getElementById('vorschau');
+const kWelle = document.getElementById('kWelle');
+const kPause = document.getElementById('kPause');
+const kTempo = document.getElementById('kTempo');
+const kNeu = document.getElementById('kNeu');
+const elMeldung = document.getElementById('meldung');
+
+const knoepfe = {};
+TYPEN.forEach((typ, k) => {
+  const def = CONFIG.tuerme[typ];
+  const b = document.createElement('button');
+  b.className = 'turmKnopf'; b.title = def.text;
+  const ic = document.createElement('canvas');
+  ic.width = 28 * dpr; ic.height = 28 * dpr; ic.style.width = '28px'; ic.style.height = '28px';
+  const c = ic.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  zeichneTurmForm(c, typ, 14, 14, 18);
+  const t = document.createElement('span');
+  t.innerHTML = `${k + 1}. ${def.name}<small>${def.stufen[0].kosten} Gold</small>`;
+  b.append(ic, t);
+  b.addEventListener('click', () => waehleBauTyp(bauTyp === typ ? null : typ));
+  elWahl.appendChild(b);
+  knoepfe[typ] = b;
+});
+
+function waehleBauTyp(typ) { bauTyp = typ; if (typ) gewaehlt = null; uiNeu = true; }
+
+let meldungTimer = 0;
+function meldung(text, gut) {
+  elMeldung.textContent = text;
+  elMeldung.className = 'zeigen' + (gut ? ' gut' : '');
+  clearTimeout(meldungTimer);
+  meldungTimer = setTimeout(() => { elMeldung.className = ''; }, 1800);
+}
+
+const zahl = v => (Math.round(v * 100) / 100).toLocaleString('de-DE');
+function ziele(def) { return def.boden && def.luft ? 'Boden + Luft' : def.boden ? 'nur Boden' : 'nur Luft'; }
+
+function werteZeilen(def, w, n) {
+  const z = (label, a, b, einheit = '') => `<tr><td>${label}</td><td>${zahl(a)}${einheit}${
+    b !== undefined && b !== a ? ` <span class="neu">→ ${zahl(b)}${einheit}</span>` : ''}</td></tr>`;
+  let s = '<table>';
+  s += z('Schaden', w.schaden, n && n.schaden);
+  s += z('Reichweite', w.reichweite, n && n.reichweite);
+  s += z('Feuerrate', w.rate, n && n.rate, '/s');
+  if (w.flaeche) s += z('Flächenradius', w.flaeche, n && n.flaeche);
+  if (w.verlangsamung) s += z('Verlangsamung', w.verlangsamung * 100, n && n.verlangsamung * 100, ' %');
+  if (w.dauer) s += z('Dauer', w.dauer, n && n.dauer, ' s');
+  if (w.betaeubChance) s += z('Betäubung', w.betaeubChance * 100, n && n.betaeubChance * 100, ' %');
+  s += `<tr><td>Ziele</td><td>${ziele(def)}</td></tr></table>`;
+  return s;
+}
+
+let uiNeu = true, uiSchluessel = '';
+function aktualisiereLeiste() {
+  const schluessel = [spiel.geld, spiel.leben, spiel.punkte, spiel.welle, Math.ceil(spiel.wellenTimer),
+    spiel.zustand, pausiert, tempo, bauTyp, gewaehlt && gewaehlt.id, gewaehlt && gewaehlt.stufe].join('|');
+  if (!uiNeu && schluessel === uiSchluessel) return;
+  uiNeu = false; uiSchluessel = schluessel;
+
+  elStatus.innerHTML =
+    `<span>Leben: <b>${spiel.leben}</b></span><span>Gold: <b>${spiel.geld}</b></span>` +
+    `<span>Welle: <b>${spiel.welle}/${CONFIG.wellen.anzahl}</b></span><span>Punkte: <b>${spiel.punkte}</b></span>`;
+
+  for (const typ of TYPEN) {
+    knoepfe[typ].classList.toggle('aktiv', bauTyp === typ);
+    knoepfe[typ].classList.toggle('teuer', spiel.geld < CONFIG.tuerme[typ].stufen[0].kosten);
+  }
+
+  if (gewaehlt) {
+    const def = CONFIG.tuerme[gewaehlt.typ];
+    const w = spiel.werte(gewaehlt);
+    const k = spiel.ausbauKosten(gewaehlt);
+    const n = k !== null ? def.stufen[gewaehlt.stufe + 1] : undefined;
+    elInfo.innerHTML = `<h2>${def.name} – Stufe ${gewaehlt.stufe + 1}/${def.stufen.length}</h2>` +
+      werteZeilen(def, w, n) + `<p>Investiert: ${gewaehlt.investiert} Gold</p>` +
+      `<div class="knoepfe"><button class="st" id="kAus" ${k === null || spiel.geld < k ? 'disabled' : ''}>` +
+      `${k === null ? 'Max. Stufe' : `Ausbauen (${k})`}</button>` +
+      `<button class="st" id="kVerk">Verkaufen (+${spiel.verkaufswert(gewaehlt)})</button></div>`;
+    document.getElementById('kAus').onclick = ausbauen;
+    document.getElementById('kVerk').onclick = verkaufen;
+  } else if (bauTyp) {
+    const def = CONFIG.tuerme[bauTyp];
+    elInfo.innerHTML = `<h2>${def.name} – ${def.stufen[0].kosten} Gold</h2><p>${def.text}</p>` + werteZeilen(def, def.stufen[0]) +
+      `<p>Klicke aufs Raster zum Bauen. Grün = erlaubt, Rot = verboten.</p>`;
+  } else {
+    elInfo.innerHTML = `<h2>Info</h2><p>Wähle einen Turm und baue ihn aufs Raster. ` +
+      `Lenke die Bodengegner auf einen langen Umweg. Beide Wege müssen offen bleiben.</p>` +
+      `<p>Klicke einen Turm an für Werte, Ausbau und Verkauf.</p>`;
+  }
+
+  const vorbei = spiel.zustand === 'verloren' || spiel.zustand === 'gewonnen';
+  if (spiel.zustand === 'bereit') kWelle.textContent = 'Erste Welle starten';
+  else if (spiel.welle < CONFIG.wellen.anzahl) {
+    const bonus = Math.round(spiel.wellenTimer * CONFIG.wellen.fruehBonusProSek);
+    kWelle.textContent = `Nächste Welle jetzt (+${bonus} Gold)`;
+  } else kWelle.textContent = 'Letzte Welle läuft';
+  kWelle.disabled = vorbei || spiel.welle >= CONFIG.wellen.anzahl;
+  kPause.textContent = pausiert ? 'Weiter' : 'Pause';
+  kPause.classList.toggle('an', pausiert);
+  kPause.disabled = vorbei;
+  kTempo.classList.toggle('an', tempo === 2);
+
+  const naechste = spiel.wellenInfo(spiel.welle + 1);
+  let v = '<h2>Nächste Welle</h2>';
+  if (naechste) {
+    const merkmale = [naechste.boss && 'Boss', naechste.flieger && 'fliegt', naechste.immun && 'immun gegen Verlangsamung',
+      naechste.typ === 'schnell' && 'schnell', naechste.typ === 'gruppe' && 'Gruppe'].filter(Boolean).join(', ');
+    v += `<p><b>${naechste.nr}: ${naechste.name}</b> ×${naechste.anzahl}${merkmale ? ` (${merkmale})` : ''}</p>` +
+      `<p>LP ${naechste.hp} · Kopfgeld ${naechste.kopfgeld} · ${naechste.beideWege ? 'beide Eingänge' : 'Eingang links'}</p>`;
+    if (spiel.zustand === 'läuft') v += `<p>Startet in ${Math.ceil(spiel.wellenTimer)} s</p>`;
+    v += '<div class="chips">';
+    for (let k = 1; k <= 6; k++) {
+      const w = spiel.wellenInfo(spiel.welle + k);
+      if (!w) break;
+      v += `<span class="chip${w.boss ? ' boss' : ''}"><i style="background:${w.farbe}"></i>${w.nr} ${w.name}</span>`;
+    }
+    v += '</div>';
+  } else v += '<p>Keine weiteren Wellen.</p>';
+  elVorschau.innerHTML = v;
+}
+
+// ---------- Aktionen ----------
+function ausbauen() {
+  if (!gewaehlt) return;
+  const r = spiel.ausbauen(gewaehlt);
+  if (!r.ok) meldung(r.grund);
+  uiNeu = true;
+}
+function verkaufen() {
+  if (!gewaehlt) return;
+  const r = spiel.verkaufe(gewaehlt);
+  if (r.ok) meldung(`Verkauft für ${r.wert} Gold`, true);
+  gewaehlt = null; uiNeu = true;
+}
+function naechsteWelle() {
+  const r = spiel.starteNaechsteWelle(true);
+  if (!r.ok) meldung(r.grund);
+  else if (r.bonus > 0) meldung(`Frühstart-Bonus: +${r.bonus} Gold`, true);
+  uiNeu = true;
+}
+function umschaltenPause() {
+  if (spiel.zustand === 'verloren' || spiel.zustand === 'gewonnen') return;
+  pausiert = !pausiert; uiNeu = true;
+}
+function umschaltenTempo() { tempo = tempo === 1 ? 2 : 1; uiNeu = true; }
+function neustart() {
+  if (spiel.zustand === 'läuft' && !window.confirm('Spiel wirklich neu starten?')) return;
+  spiel = new Spiel(CONFIG);
+  pausiert = false; tempo = 1; bauTyp = null; gewaehlt = null; uiNeu = true;
+  pfadCache.version = -1;
+}
+
+kWelle.addEventListener('click', naechsteWelle);
+kPause.addEventListener('click', umschaltenPause);
+kTempo.addEventListener('click', umschaltenTempo);
+kNeu.addEventListener('click', neustart);
+
+// ---------- Maus ----------
+function mausPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { fx: (e.clientX - r.left) / r.width * spiel.spalten, fy: (e.clientY - r.top) / r.height * spiel.zeilen };
+}
+function bauPlatz() { return { cx: Math.round(maus.fx) - 1, cy: Math.round(maus.fy) - 1 }; }
+
+canvas.addEventListener('mousemove', e => { maus = mausPos(e); });
+canvas.addEventListener('mouseleave', () => { maus = null; });
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); bauTyp = null; gewaehlt = null; uiNeu = true; });
+canvas.addEventListener('click', e => {
+  maus = mausPos(e);
+  const t = spiel.turmAn(Math.floor(maus.fx), Math.floor(maus.fy));
+  if (t) { gewaehlt = t; bauTyp = null; uiNeu = true; return; }
+  if (bauTyp) {
+    const { cx, cy } = bauPlatz();
+    const r = spiel.baue(bauTyp, cx, cy);
+    if (!r.ok) meldung(r.grund);
+    uiNeu = true;
+    return;
+  }
+  gewaehlt = null; uiNeu = true;
+});
+
+// ---------- Tastatur ----------
+window.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= TYPEN.length) waehleBauTyp(TYPEN[n - 1]);
+  else if (k === 'escape') { bauTyp = null; gewaehlt = null; uiNeu = true; }
+  else if (k === ' ') { e.preventDefault(); umschaltenPause(); }
+  else if (k === 'f') umschaltenTempo();
+  else if (k === 'n') naechsteWelle();
+  else if (k === 'u') ausbauen();
+  else if (k === 'v') verkaufen();
+});
+
+// ---------- Hauptschleife ----------
+let zuletzt = performance.now();
+function bild(jetzt) {
+  const dt = Math.min((jetzt - zuletzt) / 1000, 0.1);
+  zuletzt = jetzt;
+  if (!pausiert) spiel.aktualisiere(dt * tempo);
+  if (gewaehlt && !spiel.tuerme.includes(gewaehlt)) gewaehlt = null;
+  zeichne();
+  aktualisiereLeiste();
+  requestAnimationFrame(bild);
+}
+requestAnimationFrame(bild);
+})();
+</script>
+</body>
+</html>
