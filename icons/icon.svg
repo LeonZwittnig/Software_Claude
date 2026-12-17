@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Volle Fläche ohne runde Ecken: Das Handy schneidet die Form selbst zu (maskable). -->
+  <rect width="512" height="512" fill="#12161d"/>
+  <rect x="84" y="112" width="344" height="288" rx="10" fill="#1a212b" stroke="#2e3846" stroke-width="4"/>
+  <!-- Weg durch das Labyrinth -->
+  <polyline points="96,150 390,150 390,256 122,256 122,352 416,352" fill="none"
+    stroke="#f0d26e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="18 14" opacity="0.85"/>
+  <!-- Eingang und Ausgang -->
+  <rect x="84" y="134" width="12" height="32" fill="#5ac86e"/>
+  <rect x="416" y="336" width="12" height="32" fill="#dc5050"/>
+  <g stroke="#0d1117" stroke-width="4" stroke-linejoin="round">
+    <!-- Mauer 1 aus Türmen -->
+    <rect x="113" y="189" width="38" height="38" fill="#a7b1bf"/>
+    <polygon points="182,186 204,226 160,226" fill="#f2c94e"/>
+    <circle cx="232" cy="208" r="20" fill="#e0803a"/>
+    <polygon points="282,185 305,208 282,231 259,208" fill="#4f9ff0"/>
+    <polygon points="352,208 342,225 322,225 312,208 322,191 342,191" fill="#7fe6f2"/>
+    <!-- Mauer 2 aus Türmen -->
+    <polygon points="180,281 203,304 180,327 157,304" fill="#4f9ff0"/>
+    <rect x="211" y="285" width="38" height="38" fill="#a7b1bf"/>
+    <polygon points="300,304 290,321 270,321 260,304 270,287 290,287" fill="#7fe6f2"/>
+    <polygon points="330,282 352,322 308,322" fill="#f2c94e"/>
+    <circle cx="380" cy="304" r="20" fill="#b07a44"/>
+    <!-- Gegner -->
+    <circle cx="250" cy="150" r="13" fill="#e05a5a"/>
+    <circle cx="300" cy="256" r="11" fill="#f39a3d"/>
+  </g>
+</svg>

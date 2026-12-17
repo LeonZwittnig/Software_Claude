@@ -7,6 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Labyrinth-Wacht">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>Labyrinth-Wacht</title>
 <style>
   * { box-sizing: border-box; }
@@ -1267,6 +1270,13 @@ function bild(jetzt) {
 }
 requestAnimationFrame(bild);
 })();
+</script>
+<script>
+// Offline-Fähigkeit als installierte App. Nur über https oder localhost möglich.
+// In eingebetteten Seiten (z. B. iframe) kann die Registrierung scheitern. Das Spiel läuft dann trotzdem.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
+}
 </script>
 </body>
 </html>
