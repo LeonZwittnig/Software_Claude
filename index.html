@@ -3,18 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12161d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Labyrinth-Wacht">
 <title>Labyrinth-Wacht</title>
 <style>
   * { box-sizing: border-box; }
+  :root { --seite: 290px; --rand: 14px; }
   html, body { margin: 0; height: 100%; background: #12161d; color: #dde3ea;
-    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; }
-  #app { display: flex; gap: 14px; padding: 14px; align-items: flex-start; justify-content: center; min-height: 100%; }
-  #feldBox { position: relative; flex: 0 1 auto; }
+    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px;
+    -webkit-text-size-adjust: 100%; }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #app { display: flex; gap: var(--rand); padding: var(--rand); align-items: flex-start; justify-content: center; min-height: 100%; }
+  #feldBox { position: relative; flex: 0 1 auto; min-width: 0; }
+  /* Breite: höchstens Originalgröße, passt neben die Seitenleiste und in die Bildschirmhöhe.
+     --b und --verh setzt das Skript aus der Rastergröße. */
   #feld { display: block; border: 2px solid #2e3846; border-radius: 4px; background: #1a212b;
-    max-width: calc(100vw - 330px); height: auto; cursor: crosshair; }
+    width: min(var(--b, 720px), calc(100vw - var(--seite) - 3 * var(--rand) - 6px),
+               calc((100vh - 2 * var(--rand)) * var(--verh, 1.36)));
+    width: min(var(--b, 720px), calc(100vw - var(--seite) - 3 * var(--rand) - 6px),
+               calc((100dvh - 2 * var(--rand)) * var(--verh, 1.36)));
+    height: auto; cursor: crosshair;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; }
   #meldung { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
     background: rgba(160, 40, 40, .92); color: #fff; padding: 6px 14px; border-radius: 4px;
-    pointer-events: none; opacity: 0; transition: opacity .25s; white-space: nowrap; }
+    pointer-events: none; opacity: 0; transition: opacity .25s;
+    width: max-content; max-width: 92%; text-align: center; }
   #meldung.zeigen { opacity: 1; }
   #meldung.gut { background: rgba(40, 120, 60, .92); }
   aside { width: 290px; flex: 0 0 290px; display: flex; flex-direction: column; gap: 10px; }
@@ -49,6 +65,28 @@
   .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   .chip.boss { background: #4a2228; }
   .hilfe { font-size: 12px; color: #8a97a8; line-height: 1.45; }
+  .nurTouch { display: none; }
+  body.touch .nurTouch { display: inline; }
+  body.touch .nurMaus { display: none; }
+
+  /* Handy hochkant und schmale Fenster: Spielfeld oben, Bedienung darunter. */
+  @media (max-width: 560px), (max-width: 760px) and (orientation: portrait) {
+    :root { --rand: 8px; }
+    #app { flex-direction: column; align-items: stretch; }
+    #feldBox { align-self: center; }
+    #feld { width: min(var(--b, 720px), calc(100vw - 2 * var(--rand))); }
+    aside { width: auto; flex: none; gap: 8px; }
+    h1 { font-size: 16px; }
+    #turmWahl { grid-template-columns: repeat(3, 1fr); }
+    button.st { padding: 11px 7px; }
+  }
+  /* Handy quer: schmalere Seitenleiste, Spielfeld passt in die Höhe. */
+  @media (max-height: 500px) and (orientation: landscape) {
+    :root { --seite: 230px; --rand: 6px; }
+    aside { width: var(--seite); flex-basis: var(--seite); gap: 6px; }
+    h1 { display: none; }
+    body { font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -61,17 +99,19 @@
     <h1>Labyrinth-Wacht</h1>
     <div class="box" id="status"></div>
     <div class="box"><h2>Türme</h2><div id="turmWahl"></div></div>
-    <div class="box" id="info"></div>
     <div class="box" id="steuerung">
       <button class="st breit" id="kWelle">Erste Welle starten</button>
       <button class="st" id="kPause">Pause</button>
       <button class="st" id="kTempo">Tempo 2×</button>
       <button class="st breit" id="kNeu">Neustart</button>
     </div>
+    <div class="box" id="info"></div>
     <div class="box" id="vorschau"></div>
     <div class="hilfe">
-      Tasten: 1–6 Turm wählen · Esc/Rechtsklick abbrechen · Leertaste Pause ·
-      F Tempo · N nächste Welle · U ausbauen · V verkaufen
+      <span class="nurMaus">Tasten: 1–6 Turm wählen · Esc/Rechtsklick abbrechen · Leertaste Pause ·
+      F Tempo · N nächste Welle · U ausbauen · V verkaufen</span>
+      <span class="nurTouch">Turm wählen · Platz antippen (Vorschau) · Vorschau erneut antippen = bauen ·
+      Vorschau mit dem Finger verschieben · Turm antippen = ausbauen oder verkaufen</span>
     </div>
   </aside>
 </div>
@@ -707,14 +747,35 @@ let spiel = new Spiel(CONFIG);
 let pausiert = false, tempo = 1;
 let bauTyp = null, gewaehlt = null;
 let maus = null; // { fx, fy } in Feldern
+// Touch: Der erste Tipp merkt einen Bauplatz vor, der zweite Tipp auf die Vorschau baut.
+let touchModus = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+let vorgemerkt = null;   // { cx, cy }
+let beruehrung = null;   // { x0, y0, imVorgemerkt, bewegt } während ein Finger aufliegt
+let tippHinweise = 0;
 
 const canvas = document.getElementById('feld');
 const ctx = canvas.getContext('2d');
 const B = spiel.spalten * ZELLE, H = spiel.zeilen * ZELLE;
 const dpr = Math.max(1, window.devicePixelRatio || 1);
 canvas.width = B * dpr; canvas.height = H * dpr;
-canvas.style.width = B + 'px';
+canvas.style.setProperty('--b', B + 'px');
+canvas.style.setProperty('--verh', String(B / H));
 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+// Verhältnis Anzeigegröße zu Zeichengröße. Kleiner als 1 auf dem Handy.
+function anzeigeFaktor() {
+  const w = canvas.clientWidth;
+  return w > 0 ? Math.min(1, Math.max(0.45, w / B)) : 1;
+}
+// Setzt eine Schrift, die auf dem Bildschirm etwa px groß wirkt und in die Feldbreite passt.
+function setzeSchrift(px, text, fett) {
+  const art = g => (fett ? 'bold ' : '') + g + 'px system-ui, sans-serif';
+  let g = px / anzeigeFaktor();
+  ctx.font = art(g);
+  const breite = ctx.measureText(text).width;
+  if (breite > B - 32) { g *= (B - 32) / breite; ctx.font = art(g); }
+  return g;
+}
 
 // ---------- Formen ----------
 function vieleck(c, x, y, r, n, drehung) {
@@ -884,10 +945,10 @@ function zeichne() {
   }
 
   // Hinweise
-  if (spiel.zustand === 'bereit') hinweisOben('Baue dein Labyrinth. Klicke dann auf „Erste Welle starten“.');
+  if (spiel.zustand === 'bereit') hinweisOben(`Baue dein Labyrinth. ${touchModus ? 'Tippe' : 'Klicke'} dann auf „Erste Welle starten“.`);
   else if (spiel.zustand === 'verloren') banner('Verloren', `Welle ${spiel.welle} · ${spiel.punkte} Punkte`);
   else if (spiel.zustand === 'gewonnen') banner('Gewonnen!', `Alle ${CONFIG.wellen.anzahl} Wellen · ${spiel.punkte} Punkte`);
-  else if (pausiert) banner('Pause', 'Leertaste oder „Weiter“ setzt fort.');
+  else if (pausiert) banner('Pause', touchModus ? '„Weiter“ setzt fort.' : 'Leertaste oder „Weiter“ setzt fort.');
 }
 
 function zeichneReichweite(x, y, r, farbe) {
@@ -897,19 +958,23 @@ function zeichneReichweite(x, y, r, farbe) {
 }
 
 function hinweisOben(text) {
-  ctx.font = '14px system-ui, sans-serif'; ctx.textAlign = 'center';
-  const b = ctx.measureText(text).width + 24;
+  const g = setzeSchrift(14, text);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const b = ctx.measureText(text).width + g * 1.7, h = g * 1.85;
   ctx.fillStyle = 'rgba(10,13,18,0.75)';
-  ctx.fillRect(B / 2 - b / 2, ZELLE + 6, b, 26);
-  ctx.fillStyle = '#e6ebf1'; ctx.fillText(text, B / 2, ZELLE + 24);
+  ctx.fillRect(B / 2 - b / 2, ZELLE + 6, b, h);
+  ctx.fillStyle = '#e6ebf1'; ctx.fillText(text, B / 2, ZELLE + 6 + h / 2);
+  ctx.textBaseline = 'alphabetic';
 }
 
 function banner(titel, text) {
+  const h = 88 / anzeigeFaktor();
   ctx.fillStyle = 'rgba(10,13,18,0.72)';
-  ctx.fillRect(0, H / 2 - 44, B, 88);
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-  ctx.font = 'bold 28px system-ui, sans-serif'; ctx.fillText(titel, B / 2, H / 2 - 4);
-  ctx.font = '15px system-ui, sans-serif'; ctx.fillStyle = '#c7d0db'; ctx.fillText(text, B / 2, H / 2 + 24);
+  ctx.fillRect(0, H / 2 - h / 2, B, h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; setzeSchrift(28, titel, true); ctx.fillText(titel, B / 2, H / 2 - h * 0.17);
+  ctx.fillStyle = '#c7d0db'; setzeSchrift(15, text); ctx.fillText(text, B / 2, H / 2 + h * 0.25);
+  ctx.textBaseline = 'alphabetic';
 }
 
 // ---------- Seitenleiste ----------
@@ -940,7 +1005,12 @@ TYPEN.forEach((typ, k) => {
   knoepfe[typ] = b;
 });
 
-function waehleBauTyp(typ) { bauTyp = typ; if (typ) gewaehlt = null; uiNeu = true; }
+function waehleBauTyp(typ) {
+  bauTyp = typ; if (typ) gewaehlt = null;
+  vorgemerkt = null; if (touchModus) maus = null;
+  uiNeu = true;
+}
+function abbrechen() { bauTyp = null; gewaehlt = null; vorgemerkt = null; if (touchModus) maus = null; uiNeu = true; }
 
 let meldungTimer = 0;
 function meldung(text, gut) {
@@ -971,9 +1041,10 @@ function werteZeilen(def, w, n) {
 let uiNeu = true, uiSchluessel = '';
 function aktualisiereLeiste() {
   const schluessel = [spiel.geld, spiel.leben, spiel.punkte, spiel.welle, Math.ceil(spiel.wellenTimer),
-    spiel.zustand, pausiert, tempo, bauTyp, gewaehlt && gewaehlt.id, gewaehlt && gewaehlt.stufe].join('|');
+    spiel.zustand, pausiert, tempo, bauTyp, gewaehlt && gewaehlt.id, gewaehlt && gewaehlt.stufe, touchModus].join('|');
   if (!uiNeu && schluessel === uiSchluessel) return;
   uiNeu = false; uiSchluessel = schluessel;
+  document.body.classList.toggle('touch', touchModus);
 
   elStatus.innerHTML =
     `<span>Leben: <b>${spiel.leben}</b></span><span>Gold: <b>${spiel.geld}</b></span>` +
@@ -998,12 +1069,17 @@ function aktualisiereLeiste() {
     document.getElementById('kVerk').onclick = verkaufen;
   } else if (bauTyp) {
     const def = CONFIG.tuerme[bauTyp];
+    const anleitung = touchModus
+      ? 'Tippe aufs Raster für die Vorschau. Tippe die Vorschau erneut an, um zu bauen.'
+      : 'Klicke aufs Raster zum Bauen.';
     elInfo.innerHTML = `<h2>${def.name} – ${def.stufen[0].kosten} Gold</h2><p>${def.text}</p>` + werteZeilen(def, def.stufen[0]) +
-      `<p>Klicke aufs Raster zum Bauen. Grün = erlaubt, Rot = verboten.</p>`;
+      `<p>${anleitung} Grün = erlaubt, Rot = verboten.</p>` +
+      `<div class="knoepfe"><button class="st breit" id="kAbbr">Bauen abbrechen</button></div>`;
+    document.getElementById('kAbbr').onclick = abbrechen;
   } else {
     elInfo.innerHTML = `<h2>Info</h2><p>Wähle einen Turm und baue ihn aufs Raster. ` +
       `Lenke die Bodengegner auf einen langen Umweg. Beide Wege müssen offen bleiben.</p>` +
-      `<p>Klicke einen Turm an für Werte, Ausbau und Verkauf.</p>`;
+      `<p>${touchModus ? 'Tippe' : 'Klicke'} einen Turm an für Werte, Ausbau und Verkauf.</p>`;
   }
 
   const vorbei = spiel.zustand === 'verloren' || spiel.zustand === 'gewonnen';
@@ -1061,10 +1137,18 @@ function umschaltenPause() {
   pausiert = !pausiert; uiNeu = true;
 }
 function umschaltenTempo() { tempo = tempo === 1 ? 2 : 1; uiNeu = true; }
+let neustartBestaetigt = 0;
 function neustart() {
-  if (spiel.zustand === 'läuft' && !window.confirm('Spiel wirklich neu starten?')) return;
+  // Kein window.confirm: Dialoge sind in eingebetteten Seiten oft blockiert.
+  if (spiel.zustand === 'läuft' && performance.now() - neustartBestaetigt > 3000) {
+    neustartBestaetigt = performance.now();
+    meldung('Zum Neustart innerhalb von 3 s noch einmal drücken');
+    return;
+  }
+  neustartBestaetigt = 0;
   spiel = new Spiel(CONFIG);
   pausiert = false; tempo = 1; bauTyp = null; gewaehlt = null; uiNeu = true;
+  vorgemerkt = null; beruehrung = null; if (touchModus) maus = null;
   pfadCache.version = -1;
 }
 
@@ -1073,19 +1157,27 @@ kPause.addEventListener('click', umschaltenPause);
 kTempo.addEventListener('click', umschaltenTempo);
 kNeu.addEventListener('click', neustart);
 
-// ---------- Maus ----------
+// ---------- Maus und Touch (Pointer Events) ----------
 function mausPos(e) {
   const r = canvas.getBoundingClientRect();
   return { fx: (e.clientX - r.left) / r.width * spiel.spalten, fy: (e.clientY - r.top) / r.height * spiel.zeilen };
 }
 function bauPlatz() { return { cx: Math.round(maus.fx) - 1, cy: Math.round(maus.fy) - 1 }; }
 
-canvas.addEventListener('mousemove', e => { maus = mausPos(e); });
-canvas.addEventListener('mouseleave', () => { maus = null; });
-canvas.addEventListener('contextmenu', e => { e.preventDefault(); bauTyp = null; gewaehlt = null; uiNeu = true; });
-canvas.addEventListener('click', e => {
-  maus = mausPos(e);
-  const t = spiel.turmAn(Math.floor(maus.fx), Math.floor(maus.fy));
+function setzeModus(e) {
+  const touch = e.pointerType !== 'mouse';
+  if (touch !== touchModus) { touchModus = touch; uiNeu = true; }
+}
+// Liegt der Punkt auf der vorgemerkten Vorschau? Mit einem halben Feld Spielraum für den Finger.
+function aufVorgemerkt(p) {
+  return !!vorgemerkt && p.fx >= vorgemerkt.cx - 0.5 && p.fx < vorgemerkt.cx + 2.5 &&
+    p.fy >= vorgemerkt.cy - 0.5 && p.fy < vorgemerkt.cy + 2.5;
+}
+
+// Maus: Vorschau folgt dem Zeiger, ein Klick baut sofort.
+function klickMaus(p) {
+  maus = p;
+  const t = spiel.turmAn(Math.floor(p.fx), Math.floor(p.fy));
   if (t) { gewaehlt = t; bauTyp = null; uiNeu = true; return; }
   if (bauTyp) {
     const { cx, cy } = bauPlatz();
@@ -1095,6 +1187,57 @@ canvas.addEventListener('click', e => {
     return;
   }
   gewaehlt = null; uiNeu = true;
+}
+
+// Touch: erster Tipp = Vorschau, Tipp auf die Vorschau = bauen, Ziehen = Vorschau verschieben.
+function tippTouch(p, b) {
+  if (bauTyp) {
+    if (b.imVorgemerkt && !b.bewegt) {
+      const r = spiel.baue(bauTyp, vorgemerkt.cx, vorgemerkt.cy);
+      if (!r.ok) meldung(r.grund);
+      else { vorgemerkt = null; maus = null; }
+      uiNeu = true;
+      return;
+    }
+    const t = !b.bewegt && spiel.turmAn(Math.floor(p.fx), Math.floor(p.fy));
+    if (t) { gewaehlt = t; bauTyp = null; vorgemerkt = null; maus = null; uiNeu = true; return; }
+    maus = p; vorgemerkt = bauPlatz();
+    if (tippHinweise < 3 && spiel.pruefeBau(bauTyp, vorgemerkt.cx, vorgemerkt.cy).ok) {
+      tippHinweise++; meldung('Vorschau noch einmal antippen zum Bauen', true);
+    }
+    return;
+  }
+  gewaehlt = spiel.turmAn(Math.floor(p.fx), Math.floor(p.fy)); uiNeu = true;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  setzeModus(e);
+  if (!touchModus) return;
+  const p = mausPos(e);
+  beruehrung = { x0: e.clientX, y0: e.clientY, imVorgemerkt: aufVorgemerkt(p), bewegt: false };
+  if (bauTyp && !beruehrung.imVorgemerkt) maus = p;
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { maus = mausPos(e); return; }
+  if (!beruehrung) return;
+  if (Math.hypot(e.clientX - beruehrung.x0, e.clientY - beruehrung.y0) > 10) beruehrung.bewegt = true;
+  if (bauTyp && (beruehrung.bewegt || !beruehrung.imVorgemerkt)) maus = mausPos(e);
+});
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerType === 'mouse') { if (e.button === 0) klickMaus(mausPos(e)); return; }
+  if (!beruehrung) return;
+  const b = beruehrung; beruehrung = null;
+  tippTouch(mausPos(e), b);
+});
+canvas.addEventListener('pointercancel', () => { beruehrung = null; });
+// Bei Touch folgt pointerleave direkt auf pointerup. Die Vorschau soll dann stehen bleiben.
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') maus = null; });
+// Langes Drücken öffnet auf Android ein Kontextmenü. Nur der Rechtsklick der Maus bricht ab.
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (!touchModus) abbrechen(); });
+
+// Handy gesperrt oder App gewechselt: Spiel anhalten.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && spiel.zustand === 'läuft' && !pausiert) umschaltenPause();
 });
 
 // ---------- Tastatur ----------
@@ -1103,7 +1246,7 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= TYPEN.length) waehleBauTyp(TYPEN[n - 1]);
-  else if (k === 'escape') { bauTyp = null; gewaehlt = null; uiNeu = true; }
+  else if (k === 'escape') abbrechen();
   else if (k === ' ') { e.preventDefault(); umschaltenPause(); }
   else if (k === 'f') umschaltenTempo();
   else if (k === 'n') naechsteWelle();
