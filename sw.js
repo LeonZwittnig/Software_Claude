@@ -1,7 +1,7 @@
 // Service Worker: Das Spiel läuft nach dem ersten Aufruf auch offline.
 // Strategie: Antwort sofort aus dem Cache, im Hintergrund neue Version laden.
 // Bei Änderungen an den Dateien VERSION erhöhen, dann räumt der Worker alte Caches weg.
-const VERSION = 'labyrinth-v1';
+const VERSION = 'labyrinth-v2';
 const DATEIEN = [
   './',
   'index.html',

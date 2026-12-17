@@ -42,6 +42,29 @@
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8a97a8; margin: 0 0 6px; }
   #status { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
   #status b { color: #fff; }
+  #status .voll { grid-column: span 2; color: #9fd0ff; }
+
+  /* Fenster über allem: Level-Menü und Sieg. Fest am Bildschirm, damit es am Handy ganz sichtbar ist. */
+  .fenster { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+    background: rgba(8, 10, 14, .74); padding: 12px; }
+  .fenster.offen { display: flex; }
+  .fenster .tafel { background: #1b222c; border: 1px solid #3c4a5d; border-radius: 8px; padding: 14px;
+    width: min(520px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+    overflow: auto; -webkit-overflow-scrolling: touch; }
+  .fenster h2 { margin: 0 0 10px; font-size: 18px; }
+  .fenster p { margin: 4px 0; color: #c7d0db; }
+  .fenster .knoepfe { display: grid; gap: 8px; margin-top: 12px; }
+  .levelKnopf { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; width: 100%; text-align: left;
+    padding: 10px; margin-bottom: 8px; background: #232c38; border: 2px solid #2e3846; border-radius: 6px;
+    color: inherit; font: inherit; cursor: pointer; }
+  .levelKnopf:hover { border-color: #4c5d73; }
+  .levelKnopf.aktuell { border-color: #6fd08c; }
+  .levelKnopf.warnung { border-color: #e0a040; background: #3a2e1e; }
+  .levelKnopf .nr { grid-row: span 3; align-self: center; width: 1.6em; text-align: center;
+    font-size: 22px; font-weight: bold; color: #8a97a8; }
+  .levelKnopf b { color: #fff; }
+  .levelKnopf small { color: #9aa7b8; }
+  .levelKnopf .best { color: #ffe680; font-size: 12px; }
   #turmWahl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .turmKnopf { display: flex; align-items: center; gap: 6px; padding: 5px; background: #232c38; border: 2px solid #2e3846;
     border-radius: 5px; color: inherit; cursor: pointer; text-align: left; font: inherit; }
@@ -106,17 +129,37 @@
       <button class="st breit" id="kWelle">Erste Welle starten</button>
       <button class="st" id="kPause">Pause</button>
       <button class="st" id="kTempo">Tempo 2×</button>
-      <button class="st breit" id="kNeu">Neustart</button>
+      <button class="st" id="kNeu">Neustart</button>
+      <button class="st" id="kLevel">Level wählen</button>
     </div>
     <div class="box" id="info"></div>
     <div class="box" id="vorschau"></div>
     <div class="hilfe">
       <span class="nurMaus">Tasten: 1–6 Turm wählen · Esc/Rechtsklick abbrechen · Leertaste Pause ·
-      F Tempo · N nächste Welle · U ausbauen · V verkaufen</span>
+      F Tempo · N nächste Welle · U ausbauen · V verkaufen · L Level wählen</span>
       <span class="nurTouch">Turm wählen · Platz antippen (Vorschau) · Vorschau erneut antippen = bauen ·
       Vorschau mit dem Finger verschieben · Turm antippen = ausbauen oder verkaufen</span>
     </div>
   </aside>
+</div>
+<div class="fenster" id="levelMenue" role="dialog" aria-modal="true" aria-label="Level wählen">
+  <div class="tafel">
+    <h2>Level wählen</h2>
+    <div id="levelListe"></div>
+    <div class="knoepfe"><button class="st" id="kMenueZu">Zurück zum Spiel</button></div>
+  </div>
+</div>
+<div class="fenster" id="siegFenster" role="dialog" aria-modal="true" aria-label="Gewonnen">
+  <div class="tafel">
+    <h2>Gewonnen!</h2>
+    <p id="siegText"></p>
+    <p>Willst du weiterspielen? Die Wellen gehen dann endlos weiter und werden immer stärker.</p>
+    <div class="knoepfe">
+      <button class="st" id="kWeiter">Weiterspielen (endlos)</button>
+      <button class="st" id="kNochmal">Level neu starten</button>
+      <button class="st" id="kSiegLevel">Level wählen</button>
+    </div>
+  </div>
 </div>
 
 <!-- ===================================================================
@@ -132,27 +175,17 @@
 // Tempo in Feldern pro Sekunde, Rate in Schüssen pro Sekunde.
 // ---------------------------------------------------------------------
 const CONFIG = {
-  raster: { spalten: 30, zeilen: 22, eingangBreite: 4 },
-  start: { geld: 60, leben: 20 },
+  raster: { spalten: 30, zeilen: 22 },
   verkaufsQuote: 0.75,
   punkte: { proLeben: 250 },
 
+  // Gilt für alle Level. Wellenanzahl, Wellenliste und LP-Wachstum stehen im Level.
   wellen: {
-    anzahl: 40,
     abstand: 25,            // Sekunden zwischen zwei Wellen
-    hpWachstum: 1.10,       // LP-Faktor pro Welle (exponentiell)
     kopfgeldWachstum: 1.05, // Kopfgeld-Faktor pro Welle
-    beideWegeAb: 6,         // ab dieser Welle kommen Bodengegner aus beiden Eingängen
     bossAlle: 10,           // jede n-te Welle ist eine Boss-Welle
     fruehBonusProSek: 0.5,  // Geld pro übrige Sekunde bei „Nächste Welle jetzt“
-    fruehPunkteProSek: 5,   // Punkte pro übrige Sekunde bei „Nächste Welle jetzt“
-    // Gegnertyp jeder Welle (Boss-Wellen werden automatisch gesetzt)
-    liste: [
-      'normal', 'normal', 'schnell', 'gruppe', 'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'boss',
-      'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'boss',
-      'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'gruppe', 'flieger', 'normal', 'immun', 'boss',
-      'schnell', 'gruppe', 'flieger', 'immun', 'normal', 'schnell', 'flieger', 'gruppe', 'immun', 'boss'
-    ]
+    fruehPunkteProSek: 5    // Punkte pro übrige Sekunde bei „Nächste Welle jetzt“
   },
 
   gegner: {
@@ -161,8 +194,20 @@ const CONFIG = {
     immun:   { name: 'Panzerkäfer', hp: 34, tempo: 1.4, anzahl: 8,  abstand: 1.0, kopfgeld: 2, punkte: 15, radius: 0.34, farbe: '#a66be0', immun: true },
     gruppe:  { name: 'Schwarm',     hp: 8,  tempo: 1.8, anzahl: 24, abstand: 0.3, kopfgeld: 1, punkte: 4,  radius: 0.2,  farbe: '#f07ab8' },
     flieger: { name: 'Segler',      hp: 20, tempo: 1.6, anzahl: 8,  abstand: 1.1, kopfgeld: 2, punkte: 14, radius: 0.3,  farbe: '#7cc8f5', flieger: true },
-    boss:    { name: 'Koloss',      hp: 380, tempo: 0.9, anzahl: 1, abstand: 1.0, kopfgeld: 40, punkte: 300, radius: 0.55, farbe: '#b3283a', boss: true }
+    boss:    { name: 'Koloss',      hp: 380, tempo: 0.9, anzahl: 1, abstand: 1.0, kopfgeld: 40, punkte: 300, radius: 0.55, farbe: '#b3283a', boss: true },
+    // Rüstung: zieht von jedem Treffer einen festen Wert ab (wächst pro Welle).
+    gepanzert: { name: 'Ritter',    hp: 30, tempo: 1.3, anzahl: 8,  abstand: 1.0, kopfgeld: 2, punkte: 16, radius: 0.34, farbe: '#9fb4c8',
+                 ruestung: 3, ruestungProWelle: 0.4 },
+    // Zerfällt beim Tod in Splitter.
+    teiler:  { name: 'Spalter',     hp: 36, tempo: 1.4, anzahl: 8,  abstand: 1.1, kopfgeld: 2, punkte: 14, radius: 0.36, farbe: '#5fc46a',
+               teilt: { typ: 'splitter', anzahl: 3, lpAnteil: 0.25 } },
+    // Nur als Nachkomme des Spalters. LP setzt der Spalter.
+    splitter: { name: 'Splitter',   hp: 9,  tempo: 2.6, anzahl: 0,  abstand: 0,   kopfgeld: 1, punkte: 3,  radius: 0.18, farbe: '#a6e06a', nachkomme: true },
+    // Heilt andere Gegner im Umkreis. Kommt nur als Begleiter (Wellen-Eintrag 'typ+heiler').
+    heiler:  { name: 'Heiler',      hp: 28, tempo: 1.5, anzahl: 6,  abstand: 1.0, kopfgeld: 3, punkte: 18, radius: 0.32, farbe: '#f1ead8',
+               heilt: { radius: 2, anteilProSek: 0.05 }, begleitAnzahl: 2 }
   },
+  ruestungMinAnteil: 0.2,   // so viel eines Treffers kommt mindestens durch die Rüstung
 
   // Jeder Turm hat 5 Stufen. „kosten“ = Preis für Bau (Stufe 1) bzw. Ausbau.
   tuerme: {
@@ -232,7 +277,217 @@ const CONFIG = {
         { kosten: 320, schaden: 165, reichweite: 2.4, rate: 0.7,  betaeubChance: 0.35, betaeubDauer: 1.0 }
       ]
     }
-  }
+  },
+
+  // -------------------------------------------------------------------
+  // LEVEL. Karte: 22 Zeilen mit je 30 Zeichen.
+  //   .  frei      #  Fels (kein Bau, kein Durchgang)      ~  Sumpf (kein Bau, begehbar)
+  //   A B C  Eingang von Weg 0, 1, 2      a b c  Ausgang von Weg 0, 1, 2
+  // Ein- und Ausgänge liegen am Rand. Jeder Weg hat gleich viele Ein- und Ausgangsfelder.
+  // abWelle: ab dieser Welle kommen auch aus diesem Eingang Gegner.
+  // -------------------------------------------------------------------
+  standardLevel: 'kreuzung',
+  level: [
+    {
+      id: 'pfad', name: 'Der Pfad',
+      text: 'Ein Weg von links nach rechts. Der Einstieg.',
+      start: { geld: 80, leben: 20 },
+      wege: [{ name: 'Links → Rechts', abWelle: 1 }],
+      wellen: {
+        anzahl: 20, hpWachstum: 1.10,
+        liste: [
+          'normal', 'normal', 'schnell', 'gruppe', 'normal', 'schnell', 'gruppe', 'normal', 'schnell', 'boss',
+          'gruppe', 'normal', 'schnell', 'gruppe', 'normal', 'schnell', 'normal', 'gruppe', 'schnell', 'boss'
+        ]
+      },
+      karte: [
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        'A............................a',
+        'A............................a',
+        'A............................a',
+        'A............................a',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................'
+      ]
+    },
+    {
+      id: 'kreuzung', name: 'Kreuzung',
+      text: 'Zwei Wege kreuzen sich. Ab Welle 6 auch von oben. Neu: Panzerkäfer und Segler.',
+      start: { geld: 60, leben: 20 },
+      wege: [{ name: 'Links → Rechts', abWelle: 1 }, { name: 'Oben → Unten', abWelle: 6 }],
+      // Gegnertyp jeder Welle. Boss-Wellen (jede 10.) setzt das Spiel selbst.
+      wellen: {
+        anzahl: 30, hpWachstum: 1.10,
+        liste: [
+          'normal', 'normal', 'schnell', 'gruppe', 'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'boss',
+          'normal', 'immun', 'flieger', 'schnell', 'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'boss',
+          'gruppe', 'normal', 'flieger', 'immun', 'schnell', 'gruppe', 'flieger', 'normal', 'immun', 'boss'
+        ]
+      },
+      karte: [
+        '.............BBBB.............',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        'A............................a',
+        'A............................a',
+        'A............................a',
+        'A............................a',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '..............................',
+        '.............bbbb.............'
+      ]
+    },
+    {
+      id: 'felsental', name: 'Felsental',
+      text: 'Felsen versperren Bauplätze und Wege. Neu: Ritter mit Rüstung.',
+      start: { geld: 70, leben: 20 },
+      wege: [{ name: 'Links → Rechts', abWelle: 1 }, { name: 'Oben → Unten', abWelle: 6 }],
+      wellen: {
+        anzahl: 40, hpWachstum: 1.09,
+        liste: [
+          'normal', 'schnell', 'gruppe', 'gepanzert', 'normal', 'immun', 'flieger', 'gepanzert', 'schnell', 'boss',
+          'gruppe', 'gepanzert', 'flieger', 'immun', 'normal', 'schnell', 'gepanzert', 'flieger', 'gruppe', 'boss',
+          'immun', 'gepanzert', 'schnell', 'flieger', 'normal', 'gruppe', 'gepanzert', 'immun', 'flieger', 'boss',
+          'schnell', 'gepanzert', 'gruppe', 'flieger', 'immun', 'normal', 'gepanzert', 'schnell', 'flieger', 'boss'
+        ]
+      },
+      karte: [
+        '.............BBBB.............',
+        '..........#...................',
+        '...##.....#.............##....',
+        '...##............##.....##....',
+        '.................##...........',
+        '..............................',
+        '........##..........##........',
+        '........##..........##........',
+        '..............................',
+        'A..........................#.a',
+        'A.............##...........#.a',
+        'A.............##.............a',
+        'A............................a',
+        '..............................',
+        '..............................',
+        '......#...............##......',
+        '......##..............##......',
+        '......#....##.................',
+        '..##.......##.............##..',
+        '..##......................##..',
+        '..............................',
+        '.............bbbb.............'
+      ]
+    },
+    {
+      id: 'sumpf', name: 'Sumpf',
+      text: 'Im Sumpf in der Mitte kann man nicht bauen. Neu: Spalter.',
+      start: { geld: 80, leben: 20 },
+      wege: [{ name: 'Links → Rechts', abWelle: 1 }, { name: 'Oben → Unten', abWelle: 6 }],
+      wellen: {
+        anzahl: 50, hpWachstum: 1.08,
+        liste: [
+          'normal', 'schnell', 'gruppe', 'teiler', 'gepanzert', 'immun', 'flieger', 'teiler', 'schnell', 'boss',
+          'gruppe', 'teiler', 'gepanzert', 'flieger', 'immun', 'normal', 'teiler', 'schnell', 'flieger', 'boss',
+          'gepanzert', 'teiler', 'gruppe', 'immun', 'flieger', 'schnell', 'teiler', 'gepanzert', 'normal', 'boss',
+          'flieger', 'teiler', 'immun', 'gruppe', 'gepanzert', 'schnell', 'teiler', 'flieger', 'normal', 'boss',
+          'teiler', 'gepanzert', 'immun', 'flieger', 'gruppe', 'teiler', 'schnell', 'gepanzert', 'flieger', 'boss'
+        ]
+      },
+      karte: [
+        '.............BBBB.............',
+        '..............................',
+        '.........#....................',
+        '...##....#...............##...',
+        '...##....#...............##...',
+        '..............................',
+        '..............................',
+        '............~~~~~~............',
+        '...........~~~~~~~~...........',
+        'A.........~~~~~~~~~~.........a',
+        'A....~~...~~~~~~~~~~...~~....a',
+        'A....~~...~~~~~~~~~~...~~....a',
+        'A.........~~~~~~~~~~.........a',
+        '...........~~~~~~~~...........',
+        '............~~~~~~............',
+        '..............................',
+        '..............................',
+        '...##....................##...',
+        '...##...............#....##...',
+        '....................#.........',
+        '....................#.........',
+        '.............bbbb.............'
+      ]
+    },
+    {
+      id: 'dreizack', name: 'Dreizack',
+      text: 'Drei Wege, Felsen und Sumpf. Neu: Heiler begleiten andere Gegner.',
+      start: { geld: 100, leben: 25 },
+      wege: [
+        { name: 'Links → Rechts', abWelle: 1 }, { name: 'Oben → Unten', abWelle: 6 },
+        { name: 'Links oben → Unten rechts', abWelle: 15 }
+      ],
+      wellen: {
+        anzahl: 60, hpWachstum: 1.07,
+        liste: [
+          'normal', 'schnell', 'normal+heiler', 'gruppe', 'teiler', 'gepanzert', 'flieger', 'gepanzert+heiler', 'schnell', 'boss',
+          'teiler', 'immun+heiler', 'flieger', 'gruppe', 'gepanzert', 'normal+heiler', 'teiler', 'schnell', 'immun', 'boss',
+          'gepanzert+heiler', 'flieger', 'teiler', 'gruppe+heiler', 'immun', 'schnell', 'gepanzert', 'teiler+heiler', 'flieger', 'boss',
+          'normal+heiler', 'teiler', 'gepanzert', 'flieger', 'immun+heiler', 'gruppe', 'schnell', 'teiler+heiler', 'gepanzert', 'boss',
+          'flieger', 'gepanzert+heiler', 'teiler', 'immun', 'gruppe+heiler', 'schnell', 'flieger', 'normal+heiler', 'teiler', 'boss',
+          'gepanzert+heiler', 'immun', 'teiler+heiler', 'flieger', 'gruppe', 'schnell+heiler', 'gepanzert', 'teiler', 'immun+heiler', 'boss'
+        ]
+      },
+      karte: [
+        '.............BBBB.............',
+        'C.............................',
+        'C.............................',
+        'C........##...................',
+        'C.............................',
+        '.....................##.......',
+        '.....##..............##...#...',
+        '.....##...................#...',
+        '..........................#...',
+        'A..........#..~~..#..........a',
+        'A..........#.~~~~.#..........a',
+        'A..........#.~~~~.#..........a',
+        'A..........#..~~..#..........a',
+        '..............................',
+        '......................##......',
+        '......##..............##......',
+        '......##......................',
+        '........................~~~...',
+        '...#....................~~~...',
+        '...#..........................',
+        '..............................',
+        '.............bbbb........cccc.'
+      ]
+    }
+  ]
 };
 
 // ---------------------------------------------------------------------
@@ -246,6 +501,37 @@ function erzeugeZufall(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+const GELAENDE = { FREI: 0, FELS: 1, SUMPF: 2 };
+
+// Liest eine Level-Karte. Gibt Gelände und Wege zurück. Wirft einen Fehler bei falscher Karte.
+function leseKarte(karte, spalten, zeilen) {
+  if (!Array.isArray(karte) || karte.length !== zeilen) throw new Error(`Die Karte braucht ${zeilen} Zeilen`);
+  const gelaende = new Uint8Array(spalten * zeilen);
+  const wege = [];
+  karte.forEach((z, y) => {
+    if (z.length !== spalten) throw new Error(`Zeile ${y + 1} braucht ${spalten} Zeichen`);
+    for (let x = 0; x < spalten; x++) {
+      const ch = z[x], i = y * spalten + x;
+      if (ch === '.') continue;
+      if (ch === '#') { gelaende[i] = GELAENDE.FELS; continue; }
+      if (ch === '~') { gelaende[i] = GELAENDE.SUMPF; continue; }
+      const ein = 'ABC'.indexOf(ch), aus = 'abc'.indexOf(ch);
+      if (ein < 0 && aus < 0) throw new Error(`Unbekanntes Zeichen „${ch}“ in Zeile ${y + 1}`);
+      if (x > 0 && y > 0 && x < spalten - 1 && y < zeilen - 1) throw new Error(`„${ch}“ in Zeile ${y + 1} liegt nicht am Rand`);
+      const k = ein >= 0 ? ein : aus;
+      wege[k] = wege[k] || { start: [], ziel: [] };
+      (ein >= 0 ? wege[k].start : wege[k].ziel).push(i);
+    }
+  });
+  for (let k = 0; k < wege.length; k++) {
+    const w = wege[k];
+    if (!w || !w.start.length || w.start.length !== w.ziel.length) {
+      throw new Error(`Weg ${'ABC'[k]} braucht gleich viele Eingangs- und Ausgangsfelder`);
+    }
+  }
+  return { gelaende, wege };
 }
 
 const S2 = Math.SQRT2;
@@ -304,31 +590,41 @@ function berechneFeld(spalten, zeilen, frei, ziele) {
 // Spiel
 // ---------------------------------------------------------------------
 class Spiel {
-  constructor(cfg, seed) {
+  constructor(cfg, seed, levelId) {
     this.cfg = cfg || CONFIG;
     this.seed = seed === undefined ? (Date.now() & 0xffffffff) : seed;
+    this.levelId = levelId || this.cfg.standardLevel;
     this.neustart();
   }
 
   neustart() {
     const c = this.cfg;
+    const level = c.level.find(l => l.id === this.levelId);
+    if (!level) throw new Error('Unbekanntes Level: ' + this.levelId);
+    this.level = level;
     this.spalten = c.raster.spalten;
     this.zeilen = c.raster.zeilen;
     this.zufall = erzeugeZufall(this.seed);
     const n = this.spalten * this.zeilen;
     this.belegt = new Int32Array(n).fill(-1);   // Turm-ID oder -1
     this.gesperrt = new Uint8Array(n);          // Ein- und Ausgänge
-    this.wege = this.erzeugeWege();
+    const karte = leseKarte(level.karte, this.spalten, this.zeilen);
+    if (karte.wege.length !== level.wege.length) throw new Error(`Level ${level.id}: Karte und Wegliste passen nicht zusammen`);
+    this.gelaende = karte.gelaende;
+    this.wege = karte.wege.map((w, k) => ({
+      name: level.wege[k].name, abWelle: level.wege[k].abWelle, start: w.start, ziel: w.ziel, feld: null
+    }));
     for (const w of this.wege) for (const z of w.start.concat(w.ziel)) this.gesperrt[z] = 1;
     this.tuerme = []; this.gegner = []; this.geschosse = []; this.effekte = [];
     this.turmNachId = new Map();
     this.naechsteId = 1;
-    this.geld = c.start.geld;
-    this.leben = c.start.leben;
+    this.geld = level.start.geld;
+    this.leben = level.start.leben;
     this.punkte = 0;
     this.welle = 0;              // Zahl der gestarteten Wellen
     this.wellenTimer = 0;
     this.zustand = 'bereit';     // bereit | läuft | verloren | gewonnen
+    this.endlos = false;         // true nach „Weiterspielen“: keine letzte Welle mehr
     this.spawnListe = [];
     this.zeit = 0;
     this.feldVersion = 0;
@@ -338,22 +634,12 @@ class Spiel {
 
   idx(x, y) { return y * this.spalten + x; }
 
-  erzeugeWege() {
-    const b = this.cfg.raster.eingangBreite;
-    const z0 = Math.floor(this.zeilen / 2) - Math.floor(b / 2);
-    const s0 = Math.floor(this.spalten / 2) - Math.floor(b / 2);
-    const lr = { name: 'Links → Rechts', start: [], ziel: [], feld: null };
-    const ob = { name: 'Oben → Unten', start: [], ziel: [], feld: null };
-    for (let k = 0; k < b; k++) {
-      lr.start.push(this.idx(0, z0 + k)); lr.ziel.push(this.idx(this.spalten - 1, z0 + k));
-      ob.start.push(this.idx(s0 + k, 0)); ob.ziel.push(this.idx(s0 + k, this.zeilen - 1));
-    }
-    return [lr, ob];
-  }
+  // Turm oder Fels: Bodengegner kommen hier nicht durch.
+  istHindernis(i) { return this.belegt[i] >= 0 || this.gelaende[i] === GELAENDE.FELS; }
 
   freiMaske(extra) {
     const f = new Uint8Array(this.spalten * this.zeilen);
-    for (let i = 0; i < f.length; i++) f[i] = this.belegt[i] < 0 ? 1 : 0;
+    for (let i = 0; i < f.length; i++) f[i] = this.istHindernis(i) ? 0 : 1;
     if (extra) for (const e of extra) f[e] = 0;
     return f;
   }
@@ -383,8 +669,10 @@ class Spiel {
     const zellen = this.zellenFuer(cx, cy);
     for (const z of zellen) {
       if (this.gesperrt[z]) return { ok: false, grund: 'Eingang oder Ausgang' };
-      if (this.belegt[z] >= 0) return { ok: false, grund: 'Platz ist belegt' };
     }
+    for (const z of zellen) if (this.gelaende[z] === GELAENDE.FELS) return { ok: false, grund: 'Hier liegt ein Fels' };
+    for (const z of zellen) if (this.gelaende[z] === GELAENDE.SUMPF) return { ok: false, grund: 'Im Sumpf kann man nicht bauen' };
+    for (const z of zellen) if (this.belegt[z] >= 0) return { ok: false, grund: 'Platz ist belegt' };
     for (const g of this.gegner) {
       if (g.flieger || g.tot) continue;
       if (zellen.includes(g.zelle) || zellen.includes(g.zielZelle)) return { ok: false, grund: 'Ein Gegner steht im Weg' };
@@ -451,30 +739,66 @@ class Spiel {
   }
 
   // ----- Wellen -----
+  get wellenAnzahl() { return this.level.wellen.anzahl; }
+
+  // Indizes der Wege, aus denen in Welle nr Gegner kommen.
+  aktiveWege(nr) {
+    const aktiv = [];
+    this.wege.forEach((w, i) => { if (w.abWelle <= nr) aktiv.push(i); });
+    return aktiv;
+  }
+
+  lpFaktor(nr) { return Math.pow(this.level.wellen.hpWachstum, (nr || 1) - 1); }
+
+  // Wellen-Eintrag, z. B. 'normal' oder 'normal+heiler' (mit Begleitern).
+  // Nach der letzten Welle (Endlos-Modus): zufälliger Eintrag der Level-Liste ohne Boss.
+  // Hängt nur von Seed und Wellennummer ab, damit die Vorschau stabil bleibt.
   wellenTyp(nr) {
-    const w = this.cfg.wellen;
+    const w = this.cfg.wellen, liste = this.level.wellen.liste;
     if (w.bossAlle && nr % w.bossAlle === 0) return 'boss';
-    return w.liste[(nr - 1) % w.liste.length];
+    if (nr <= this.wellenAnzahl) return liste[(nr - 1) % liste.length];
+    const auswahl = [...new Set(liste.filter(e => e !== 'boss'))];
+    const z = erzeugeZufall((this.seed ^ Math.imul(nr, 0x9E3779B1)) >>> 0)();
+    return auswahl[Math.floor(z * auswahl.length)];
+  }
+
+  // Nach dem Sieg: weiterspielen ohne Wellen-Ende.
+  weiterspielen() {
+    if (this.zustand !== 'gewonnen') return { ok: false, grund: 'Erst nach dem Sieg möglich' };
+    this.endlos = true;
+    this.zustand = 'läuft';
+    this.wellenTimer = this.cfg.wellen.abstand;
+    return { ok: true };
+  }
+
+  ruestungFuer(def, nr) {
+    if (!def.ruestung) return 0;
+    return Math.round((def.ruestung + (def.ruestungProWelle || 0) * ((nr || 1) - 1)) * 100) / 100;
   }
 
   wellenInfo(nr) {
     const w = this.cfg.wellen;
-    if (nr < 1 || nr > w.anzahl) return null;
-    const typ = this.wellenTyp(nr);
+    if (nr < 1) return null;
+    const [typ, begleitTyp] = this.wellenTyp(nr).split('+');
     const def = this.cfg.gegner[typ];
+    const bdef = begleitTyp && this.cfg.gegner[begleitTyp];
     return {
       nr, typ, name: def.name, farbe: def.farbe, anzahl: def.anzahl,
-      hp: Math.round(def.hp * Math.pow(w.hpWachstum, nr - 1)),
+      hp: Math.round(def.hp * this.lpFaktor(nr)),
       kopfgeld: Math.max(1, Math.round(def.kopfgeld * Math.pow(w.kopfgeldWachstum, nr - 1))),
       boss: !!def.boss, flieger: !!def.flieger, immun: !!def.immun,
-      beideWege: nr >= w.beideWegeAb
+      ruestung: this.ruestungFuer(def, nr),
+      teilt: !!def.teilt,
+      begleiter: bdef ? { typ: begleitTyp, name: bdef.name, anzahl: bdef.begleitAnzahl || 2 } : null,
+      wege: this.aktiveWege(nr),
+      endlos: nr > this.wellenAnzahl
     };
   }
 
   // Startet die nächste Welle. frueh = true: Bonus für übrige Wartezeit.
   starteNaechsteWelle(frueh) {
     const w = this.cfg.wellen;
-    if (this.welle >= w.anzahl) return { ok: false, grund: 'Keine Wellen mehr' };
+    if (!this.endlos && this.welle >= this.wellenAnzahl) return { ok: false, grund: 'Keine Wellen mehr' };
     if (this.zustand === 'verloren' || this.zustand === 'gewonnen') return { ok: false, grund: 'Das Spiel ist vorbei' };
     let bonus = 0;
     if (this.zustand === 'bereit') this.zustand = 'läuft';
@@ -486,13 +810,20 @@ class Spiel {
     this.welle++;
     const info = this.wellenInfo(this.welle);
     const def = this.cfg.gegner[info.typ];
-    for (let k = 0; k < info.anzahl; k++) {
-      this.spawnListe.push({
-        zeit: this.zeit + k * def.abstand, typ: info.typ,
-        weg: info.beideWege ? k % 2 : 0, welle: this.welle
-      });
+    const aktiv = info.wege;
+    // Kolonne: Begleiter gleichmäßig zwischen die Hauptgegner verteilt.
+    const typen = Array(info.anzahl).fill(info.typ);
+    if (info.begleiter) {
+      const b = info.begleiter.anzahl, gesamt = info.anzahl + b;
+      for (let j = 0; j < b; j++) typen.splice(Math.floor((j + 1) * gesamt / (b + 1)), 0, info.begleiter.typ);
     }
-    this.wellenTimer = this.welle < w.anzahl ? w.abstand : 0;
+    typen.forEach((typ, k) => {
+      this.spawnListe.push({
+        zeit: this.zeit + k * def.abstand, typ,
+        weg: aktiv[k % aktiv.length], welle: this.welle
+      });
+    });
+    this.wellenTimer = this.endlos || this.welle < this.wellenAnzahl ? w.abstand : 0;
     return { ok: true, bonus };
   }
 
@@ -502,7 +833,8 @@ class Spiel {
     const k = Math.floor(this.zufall() * w.start.length);
     const start = w.start[k], ziel = w.ziel[k];
     const g = {
-      id: this.naechsteId++, typ, weg: wegIndex,
+      id: this.naechsteId++, typ, weg: wegIndex, welle: wellenNr || 1,
+      ruestung: this.ruestungFuer(def, wellenNr),
       x: (start % this.spalten) + 0.5, y: Math.floor(start / this.spalten) + 0.5,
       hp: 0, maxHp: 0,
       tempo: def.tempo, radius: def.radius,
@@ -514,7 +846,7 @@ class Spiel {
       versatzX: (this.zufall() - 0.5) * 0.36, versatzY: (this.zufall() - 0.5) * 0.36,
       richtung: 0
     };
-    g.hp = Math.round(def.hp * Math.pow(this.cfg.wellen.hpWachstum, (wellenNr || 1) - 1));
+    g.hp = Math.round(def.hp * this.lpFaktor(wellenNr));
     g.maxHp = g.hp;
     if (g.flieger) {
       g.zielX = (ziel % this.spalten) + 0.5;
@@ -533,8 +865,8 @@ class Spiel {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= sp || ny >= this.zeilen) continue;
       const ni = ny * sp + nx;
-      if (this.belegt[ni] >= 0 || !(feld[ni] < feld[i])) continue;
-      if (dx && dy && (this.belegt[y * sp + nx] >= 0 || this.belegt[ny * sp + x] >= 0)) continue;
+      if (this.istHindernis(ni) || !(feld[ni] < feld[i])) continue;
+      if (dx && dy && (this.istHindernis(y * sp + nx) || this.istHindernis(ny * sp + x))) continue;
       const v = feld[ni] + c;
       if (v < wert) { beste = ni; wert = v; }
     }
@@ -586,6 +918,7 @@ class Spiel {
 
   schade(g, menge) {
     if (g.tot) return;
+    if (g.ruestung) menge = Math.max(menge * this.cfg.ruestungMinAnteil, menge - g.ruestung);
     g.hp -= menge;
     if (g.hp <= 0) {
       g.tot = true;
@@ -593,6 +926,41 @@ class Spiel {
       this.punkte += g.punkte;
       this.statistik.besiegt++;
       this.effekte.push({ art: 'tod', x: g.x, y: g.y, r: g.radius * 2, t: 0, ttl: 0.35, farbe: this.cfg.gegner[g.typ].farbe });
+      this.teile(g);
+    }
+  }
+
+  // Spalter: Nachkommen entstehen an seiner Stelle und laufen auf seinem Weg weiter.
+  // Sie stehen sofort in this.gegner, damit die Bauprüfung sie kennt.
+  teile(eltern) {
+    const t = this.cfg.gegner[eltern.typ].teilt;
+    if (!t) return;
+    for (let k = 0; k < t.anzahl; k++) {
+      const g = this.erzeugeGegner(t.typ, eltern.weg, eltern.welle);
+      g.x = eltern.x; g.y = eltern.y; g.richtung = eltern.richtung;
+      g.zelle = eltern.zelle; g.zielZelle = eltern.zielZelle; g.rest = eltern.rest;
+      g.hp = g.maxHp = Math.max(1, Math.round(eltern.maxHp * t.lpAnteil));
+    }
+  }
+
+  // Heiler: heilen alle anderen Gegner im Umkreis, nie über die maximalen LP.
+  heile(dt) {
+    for (const h of this.gegner) {
+      const heilt = this.cfg.gegner[h.typ].heilt;
+      if (!heilt || h.tot) continue;
+      const r2 = heilt.radius * heilt.radius;
+      let geheilt = false;
+      for (const g of this.gegner) {
+        if (g === h || g.tot || g.hp >= g.maxHp) continue;
+        if ((g.x - h.x) ** 2 + (g.y - h.y) ** 2 > r2) continue;
+        g.hp = Math.min(g.maxHp, g.hp + g.maxHp * heilt.anteilProSek * dt);
+        geheilt = true;
+      }
+      h.heilT = (h.heilT || 0) - dt;
+      if (geheilt && h.heilT <= 0) {
+        h.heilT = 0.8;
+        this.effekte.push({ art: 'heilung', x: h.x, y: h.y, r: heilt.radius, t: 0, ttl: 0.5, farbe: '#6fe08a' });
+      }
     }
   }
 
@@ -692,8 +1060,7 @@ class Spiel {
     if (this.effekte.length) this.effekte = this.effekte.filter(e => e.t < e.ttl);
     if (this.zustand !== 'läuft') return;
     this.zeit += dt;
-    const w = this.cfg.wellen;
-    if (this.welle < w.anzahl) {
+    if (this.endlos || this.welle < this.wellenAnzahl) {
       this.wellenTimer -= dt;
       if (this.wellenTimer <= 0) this.starteNaechsteWelle(false);
     }
@@ -707,11 +1074,12 @@ class Spiel {
     }
     for (const g of this.gegner) if (!g.tot) this.bewegeGegner(g, dt);
     if (this.zustand === 'verloren') return;
+    this.heile(dt);
     for (const t of this.tuerme) this.aktualisiereTurm(t, dt);
     for (const p of this.geschosse) this.aktualisiereGeschoss(p, dt);
     this.geschosse = this.geschosse.filter(p => !p.tot);
     this.gegner = this.gegner.filter(g => !g.tot);
-    if (this.welle >= w.anzahl && this.spawnListe.length === 0 && this.gegner.length === 0) {
+    if (!this.endlos && this.welle >= this.wellenAnzahl && this.spawnListe.length === 0 && this.gegner.length === 0) {
       this.zustand = 'gewonnen';
       this.punkte += this.leben * this.cfg.punkte.proLeben;
     }
@@ -732,7 +1100,7 @@ class Spiel {
   }
 }
 
-global.TD = { CONFIG, Spiel, berechneFeld };
+global.TD = { CONFIG, Spiel, berechneFeld, leseKarte, GELAENDE };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 
@@ -742,11 +1110,11 @@ global.TD = { CONFIG, Spiel, berechneFeld };
 <script>
 (function () {
 'use strict';
-const { CONFIG, Spiel } = window.TD;
+const { CONFIG, Spiel, GELAENDE } = window.TD;
 const ZELLE = 24;
 const TYPEN = Object.keys(CONFIG.tuerme);
 
-let spiel = new Spiel(CONFIG);
+let spiel = new Spiel(CONFIG, undefined, CONFIG.level[0].id);
 let pausiert = false, tempo = 1;
 let bauTyp = null, gewaehlt = null;
 let maus = null; // { fx, fy } in Feldern
@@ -818,6 +1186,8 @@ function zeichneGegnerForm(c, g, x, y) {
   switch (g.typ) {
     case 'schnell': vieleck(c, x, y, r * 1.2, 3, g.richtung); break;
     case 'immun': c.beginPath(); c.rect(x - r, y - r, r * 2, r * 2); break;
+    case 'gepanzert': c.beginPath(); c.rect(x - r, y - r, r * 2, r * 2); break;
+    case 'splitter': vieleck(c, x, y, r * 1.3, 3, g.richtung); break;
     case 'flieger':
       c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(x + 4, y + 6, r, r * 0.6, 0, 0, Math.PI * 2); c.fill();
       c.fillStyle = farbe;
@@ -830,6 +1200,15 @@ function zeichneGegnerForm(c, g, x, y) {
     default: c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
   }
   c.fill(); c.stroke();
+  // Merkmale der neuen Gegner
+  if (g.typ === 'gepanzert') {
+    c.strokeStyle = '#e6eef7'; c.lineWidth = 2; c.strokeRect(x - r * 0.6, y - r * 0.6, r * 1.2, r * 1.2);
+  } else if (g.typ === 'teiler') {
+    c.strokeStyle = '#173d1c'; c.lineWidth = 2; c.beginPath();
+    c.moveTo(x - r * 0.6, y); c.lineTo(x + r * 0.6, y); c.moveTo(x, y - r * 0.6); c.lineTo(x, y + r * 0.6); c.stroke();
+  } else if (g.typ === 'heiler') {
+    c.fillStyle = '#2fb453'; c.fillRect(x - r * 0.2, y - r * 0.65, r * 0.4, r * 1.3); c.fillRect(x - r * 0.65, y - r * 0.2, r * 1.3, r * 0.4);
+  }
   if (g.boss) { c.strokeStyle = '#ffd36b'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, r + 3, 0, Math.PI * 2); c.stroke(); }
   if (g.langsamT > 0) { c.strokeStyle = '#7fe6f2'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, r + 1.5, 0, Math.PI * 2); c.stroke(); }
   if (g.betaeubtT > 0) { c.fillStyle = '#ffe14d'; c.beginPath(); c.arc(x, y - r - 4, 2.5, 0, Math.PI * 2); c.fill(); }
@@ -853,17 +1232,72 @@ function baueHintergrund() {
   for (let x = 0; x <= spiel.spalten; x++) { c.moveTo(x * ZELLE + 0.5, 0); c.lineTo(x * ZELLE + 0.5, H); }
   for (let y = 0; y <= spiel.zeilen; y++) { c.moveTo(0, y * ZELLE + 0.5); c.lineTo(B, y * ZELLE + 0.5); }
   c.stroke();
+  // Gelände: Sumpf und Fels
+  for (let i = 0; i < spiel.gelaende.length; i++) {
+    const art = spiel.gelaende[i];
+    if (!art) continue;
+    const x = (i % spiel.spalten) * ZELLE, y = Math.floor(i / spiel.spalten) * ZELLE;
+    if (art === GELAENDE.SUMPF) zeichneSumpf(c, x, y, i);
+    else if (art === GELAENDE.FELS) zeichneFels(c, x, y, i);
+  }
   spiel.wege.forEach(w => {
     w.start.forEach(i => { c.fillStyle = 'rgba(90,200,110,0.28)'; c.fillRect((i % spiel.spalten) * ZELLE, Math.floor(i / spiel.spalten) * ZELLE, ZELLE, ZELLE); });
     w.ziel.forEach(i => { c.fillStyle = 'rgba(220,80,80,0.28)'; c.fillRect((i % spiel.spalten) * ZELLE, Math.floor(i / spiel.spalten) * ZELLE, ZELLE, ZELLE); });
   });
-  c.fillStyle = 'rgba(255,255,255,0.5)'; c.font = '10px system-ui, sans-serif'; c.textAlign = 'center';
-  const lr = spiel.wege[0], ob = spiel.wege[1];
-  const zx = i => (i % spiel.spalten + 0.5) * ZELLE, zy = i => (Math.floor(i / spiel.spalten) + 0.5) * ZELLE;
-  c.save(); c.translate(zx(lr.start[0]) - 4, zy(lr.start[0]) + ZELLE * 1.5); c.rotate(-Math.PI / 2); c.fillText('EIN', 0, 4); c.restore();
-  c.save(); c.translate(zx(lr.ziel[0]) + 4, zy(lr.ziel[0]) + ZELLE * 1.5); c.rotate(Math.PI / 2); c.fillText('AUS', 0, 4); c.restore();
-  c.fillText('EIN', zx(ob.start[0]) + ZELLE * 1.5, zy(ob.start[0]) + 4);
-  c.fillText('AUS', zx(ob.ziel[0]) + ZELLE * 1.5, zy(ob.ziel[0]) + 4);
+  // EIN/AUS je Weg in der Wegfarbe, gedreht nach dem Rand.
+  c.font = '10px system-ui, sans-serif'; c.textAlign = 'center';
+  spiel.wege.forEach((w, k) => {
+    c.fillStyle = wegFarbe(k, 0.8);
+    beschrifte(c, w.start, 'EIN');
+    beschrifte(c, w.ziel, 'AUS');
+  });
+}
+
+const WEG_FARBEN = ['240,210,110', '120,200,240', '205,150,245'];
+function wegFarbe(k, alpha) { return `rgba(${WEG_FARBEN[k % WEG_FARBEN.length]},${alpha})`; }
+
+function beschrifte(c, zellen, text) {
+  const sp = spiel.spalten;
+  let sx = 0, sy = 0;
+  for (const i of zellen) { sx += i % sp + 0.5; sy += Math.floor(i / sp) + 0.5; }
+  const cx = sx / zellen.length * ZELLE, cy = sy / zellen.length * ZELLE;
+  const x0 = zellen[0] % sp, y0 = Math.floor(zellen[0] / sp);
+  const senkrecht = zellen.every(i => i % sp === x0);
+  c.save();
+  if (senkrecht && x0 === 0) { c.translate(cx - 4, cy); c.rotate(-Math.PI / 2); c.fillText(text, 0, 4); }
+  else if (senkrecht) { c.translate(cx + 4, cy); c.rotate(Math.PI / 2); c.fillText(text, 0, 4); }
+  else c.fillText(text, cx, cy + (y0 === 0 ? 0 : 8));
+  c.restore();
+}
+
+// Kleiner fester Zufall je Zelle, damit Felsen nicht alle gleich aussehen.
+function zellZufall(i, k) { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }
+
+function zeichneFels(c, x, y, i) {
+  c.fillStyle = '#20262f'; c.fillRect(x, y, ZELLE, ZELLE);
+  const m = ZELLE / 2;
+  c.beginPath();
+  for (let k = 0; k < 7; k++) {
+    const a = k / 7 * Math.PI * 2, r = ZELLE * (0.36 + zellZufall(i, k) * 0.12);
+    const px = x + m + Math.cos(a) * r, py = y + m + Math.sin(a) * r;
+    k ? c.lineTo(px, py) : c.moveTo(px, py);
+  }
+  c.closePath();
+  c.fillStyle = '#6b7482'; c.fill();
+  c.strokeStyle = '#3d444f'; c.lineWidth = 1.5; c.stroke();
+  c.fillStyle = 'rgba(255,255,255,0.18)';
+  c.beginPath(); c.arc(x + m - 3, y + m - 4, ZELLE * 0.12, 0, Math.PI * 2); c.fill();
+}
+
+function zeichneSumpf(c, x, y, i) {
+  c.fillStyle = '#23382c'; c.fillRect(x, y, ZELLE, ZELLE);
+  c.strokeStyle = '#3f6a4c'; c.lineWidth = 1.2;
+  for (let k = 0; k < 2; k++) {
+    const wy = y + ZELLE * (0.3 + k * 0.4) + zellZufall(i, k) * 3, wx = x + 3 + zellZufall(i, k + 5) * 4;
+    c.beginPath(); c.moveTo(wx, wy);
+    c.quadraticCurveTo(wx + 4, wy - 3, wx + 8, wy); c.quadraticCurveTo(wx + 12, wy + 3, wx + 16, wy);
+    c.stroke();
+  }
 }
 baueHintergrund();
 
@@ -884,7 +1318,7 @@ function zeichne() {
   ctx.setLineDash([4, 6]); ctx.lineWidth = 2;
   pfade().forEach((p, i) => {
     if (!p) return;
-    ctx.strokeStyle = i === 0 ? 'rgba(240,210,110,0.28)' : 'rgba(120,200,240,0.28)';
+    ctx.strokeStyle = wegFarbe(i, 0.28);
     ctx.beginPath();
     p.forEach((z, k) => {
       const x = (z % spiel.spalten + 0.5) * ZELLE, y = (Math.floor(z / spiel.spalten) + 0.5) * ZELLE;
@@ -922,7 +1356,7 @@ function zeichne() {
     if (e.art === 'leck') {
       ctx.strokeStyle = '#ff4d4d'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(e.x * ZELLE, e.y * ZELLE, e.r * ZELLE * (0.5 + q), 0, Math.PI * 2); ctx.stroke();
-    } else if (e.art === 'ring') {
+    } else if (e.art === 'ring' || e.art === 'heilung') {
       ctx.strokeStyle = e.farbe; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(e.x * ZELLE, e.y * ZELLE, e.r * ZELLE * q, 0, Math.PI * 2); ctx.stroke();
     } else {
@@ -949,8 +1383,7 @@ function zeichne() {
 
   // Hinweise
   if (spiel.zustand === 'bereit') hinweisOben(`Baue dein Labyrinth. ${touchModus ? 'Tippe' : 'Klicke'} dann auf „Erste Welle starten“.`);
-  else if (spiel.zustand === 'verloren') banner('Verloren', `Welle ${spiel.welle} · ${spiel.punkte} Punkte`);
-  else if (spiel.zustand === 'gewonnen') banner('Gewonnen!', `Alle ${CONFIG.wellen.anzahl} Wellen · ${spiel.punkte} Punkte`);
+  else if (spiel.zustand === 'verloren') banner('Verloren', `Welle ${spiel.welle}${spiel.endlos ? ' (endlos)' : ''} · ${spiel.punkte} Punkte`);
   else if (pausiert) banner('Pause', touchModus ? '„Weiter“ setzt fort.' : 'Leertaste oder „Weiter“ setzt fort.');
 }
 
@@ -1044,14 +1477,17 @@ function werteZeilen(def, w, n) {
 let uiNeu = true, uiSchluessel = '';
 function aktualisiereLeiste() {
   const schluessel = [spiel.geld, spiel.leben, spiel.punkte, spiel.welle, Math.ceil(spiel.wellenTimer),
-    spiel.zustand, pausiert, tempo, bauTyp, gewaehlt && gewaehlt.id, gewaehlt && gewaehlt.stufe, touchModus].join('|');
+    spiel.zustand, spiel.endlos, pausiert, tempo, bauTyp, gewaehlt && gewaehlt.id, gewaehlt && gewaehlt.stufe, touchModus].join('|');
   if (!uiNeu && schluessel === uiSchluessel) return;
   uiNeu = false; uiSchluessel = schluessel;
   document.body.classList.toggle('touch', touchModus);
 
+  const levelNr = CONFIG.level.indexOf(spiel.level) + 1;
+  const wellenText = spiel.endlos ? `${spiel.welle} (endlos)` : `${spiel.welle}/${spiel.wellenAnzahl}`;
   elStatus.innerHTML =
+    `<span class="voll">Level ${levelNr}: <b>${spiel.level.name}</b></span>` +
     `<span>Leben: <b>${spiel.leben}</b></span><span>Gold: <b>${spiel.geld}</b></span>` +
-    `<span>Welle: <b>${spiel.welle}/${CONFIG.wellen.anzahl}</b></span><span>Punkte: <b>${spiel.punkte}</b></span>`;
+    `<span>Welle: <b>${wellenText}</b></span><span>Punkte: <b>${spiel.punkte}</b></span>`;
 
   for (const typ of TYPEN) {
     knoepfe[typ].classList.toggle('aktiv', bauTyp === typ);
@@ -1081,35 +1517,44 @@ function aktualisiereLeiste() {
     document.getElementById('kAbbr').onclick = abbrechen;
   } else {
     elInfo.innerHTML = `<h2>Info</h2><p>Wähle einen Turm und baue ihn aufs Raster. ` +
-      `Lenke die Bodengegner auf einen langen Umweg. Beide Wege müssen offen bleiben.</p>` +
+      `Lenke die Bodengegner auf einen langen Umweg. Alle Wege müssen offen bleiben. ` +
+      `Auf Fels und Sumpf kann man nicht bauen.</p>` +
       `<p>${touchModus ? 'Tippe' : 'Klicke'} einen Turm an für Werte, Ausbau und Verkauf.</p>`;
   }
 
   const vorbei = spiel.zustand === 'verloren' || spiel.zustand === 'gewonnen';
+  const weitereWellen = spiel.endlos || spiel.welle < spiel.wellenAnzahl;
   if (spiel.zustand === 'bereit') kWelle.textContent = 'Erste Welle starten';
-  else if (spiel.welle < CONFIG.wellen.anzahl) {
+  else if (weitereWellen) {
     const bonus = Math.round(spiel.wellenTimer * CONFIG.wellen.fruehBonusProSek);
     kWelle.textContent = `Nächste Welle jetzt (+${bonus} Gold)`;
   } else kWelle.textContent = 'Letzte Welle läuft';
-  kWelle.disabled = vorbei || spiel.welle >= CONFIG.wellen.anzahl;
+  kWelle.disabled = vorbei || !weitereWellen;
   kPause.textContent = pausiert ? 'Weiter' : 'Pause';
   kPause.classList.toggle('an', pausiert);
   kPause.disabled = vorbei;
   kTempo.classList.toggle('an', tempo === 2);
 
-  const naechste = spiel.wellenInfo(spiel.welle + 1);
+  // Endlos-Wellen erscheinen in der Vorschau erst nach „Weiterspielen“.
+  const zeigbar = w => w && (spiel.endlos || !w.endlos);
+  const naechste = zeigbar(spiel.wellenInfo(spiel.welle + 1)) ? spiel.wellenInfo(spiel.welle + 1) : null;
   let v = '<h2>Nächste Welle</h2>';
   if (naechste) {
     const merkmale = [naechste.boss && 'Boss', naechste.flieger && 'fliegt', naechste.immun && 'immun gegen Verlangsamung',
-      naechste.typ === 'schnell' && 'schnell', naechste.typ === 'gruppe' && 'Gruppe'].filter(Boolean).join(', ');
-    v += `<p><b>${naechste.nr}: ${naechste.name}</b> ×${naechste.anzahl}${merkmale ? ` (${merkmale})` : ''}</p>` +
-      `<p>LP ${naechste.hp} · Kopfgeld ${naechste.kopfgeld} · ${naechste.beideWege ? 'beide Eingänge' : 'Eingang links'}</p>`;
+      naechste.typ === 'schnell' && 'schnell', naechste.typ === 'gruppe' && 'Gruppe',
+      naechste.ruestung && `Rüstung ${zahl(naechste.ruestung)}`, naechste.teilt && 'zerfällt in Splitter'
+    ].filter(Boolean).join(', ');
+    const begleit = naechste.begleiter ? ` + ${naechste.begleiter.anzahl} ${naechste.begleiter.name}` : '';
+    const n = naechste.wege.length;
+    v += `<p><b>${naechste.nr}: ${naechste.name}</b> ×${naechste.anzahl}${begleit}${merkmale ? ` (${merkmale})` : ''}</p>` +
+      `<p>LP ${naechste.hp} · Kopfgeld ${naechste.kopfgeld} · ${n} ${n === 1 ? 'Eingang' : 'Eingänge'}</p>`;
     if (spiel.zustand === 'läuft') v += `<p>Startet in ${Math.ceil(spiel.wellenTimer)} s</p>`;
     v += '<div class="chips">';
     for (let k = 1; k <= 6; k++) {
       const w = spiel.wellenInfo(spiel.welle + k);
-      if (!w) break;
-      v += `<span class="chip${w.boss ? ' boss' : ''}"><i style="background:${w.farbe}"></i>${w.nr} ${w.name}</span>`;
+      if (!zeigbar(w)) break;
+      v += `<span class="chip${w.boss ? ' boss' : ''}"><i style="background:${w.farbe}"></i>${w.nr} ${w.name}` +
+        `${w.begleiter ? ' + ' + w.begleiter.name : ''}</span>`;
     }
     v += '</div>';
   } else v += '<p>Keine weiteren Wellen.</p>';
@@ -1149,16 +1594,118 @@ function neustart() {
     return;
   }
   neustartBestaetigt = 0;
-  spiel = new Spiel(CONFIG);
+  starteLevel(spiel.level.id);
+}
+
+// Baut ein neues Spiel für das Level auf und setzt die Bedienung zurück.
+function starteLevel(id) {
+  merkeBestwert();
+  spiel = new Spiel(CONFIG, undefined, id);
   pausiert = false; tempo = 1; bauTyp = null; gewaehlt = null; uiNeu = true;
   vorgemerkt = null; beruehrung = null; if (touchModus) maus = null;
   pfadCache.version = -1;
+  letzterZustand = spiel.zustand; siegGezeigt = false;
+  baueHintergrund();
+  schliesseFenster();
+}
+
+// ---------- Bestwerte (im Browser gespeichert) ----------
+const BESTWERT_SCHLUESSEL = 'labyrinth-wacht.bestwerte';
+function ladeBestwerte() {
+  try { return JSON.parse(localStorage.getItem(BESTWERT_SCHLUESSEL)) || {}; } catch (e) { return {}; }
+}
+// Höhere Welle und höhere Punkte werden getrennt übernommen.
+function merkeBestwert() {
+  if (!spiel || spiel.welle < 1) return;
+  try {
+    const alle = ladeBestwerte();
+    const alt = alle[spiel.level.id] || { welle: 0, punkte: 0 };
+    const neu = { welle: Math.max(alt.welle, spiel.welle), punkte: Math.max(alt.punkte, spiel.punkte) };
+    if (neu.welle === alt.welle && neu.punkte === alt.punkte) return;
+    alle[spiel.level.id] = neu;
+    localStorage.setItem(BESTWERT_SCHLUESSEL, JSON.stringify(alle));
+  } catch (e) { /* Speicher gesperrt: Spiel läuft ohne Bestwerte weiter */ }
+}
+
+// ---------- Fenster: Level-Menü und Sieg ----------
+const elMenue = document.getElementById('levelMenue');
+const elListe = document.getElementById('levelListe');
+const kMenueZu = document.getElementById('kMenueZu');
+const elSieg = document.getElementById('siegFenster');
+let menueOffen = false, siegGezeigt = false, darfSchliessen = false;
+let wechselWunsch = null; // { id, zeit }: erster Druck in laufender Runde
+let letzterZustand = spiel.zustand;
+
+// beimStart: Beim Öffnen der Seite muss man ein Level wählen, es gibt kein „Zurück“.
+function oeffneMenue(beimStart) {
+  menueOffen = true;
+  darfSchliessen = beimStart !== true;
+  wechselWunsch = null;
+  elSieg.classList.remove('offen');
+  zeigeLevelListe();
+  elMenue.classList.add('offen');
+}
+function schliesseFenster() {
+  menueOffen = false; wechselWunsch = null;
+  elMenue.classList.remove('offen');
+  elSieg.classList.remove('offen');
+  uiNeu = true;
+}
+function schliesseMenue() {
+  if (!darfSchliessen) return;
+  schliesseFenster();
+  if (spiel.zustand === 'gewonnen') siegGezeigt = false; // Sieg-Fenster wieder zeigen
+}
+
+function zeigeLevelListe() {
+  const best = ladeBestwerte();
+  kMenueZu.style.display = darfSchliessen ? '' : 'none';
+  elListe.innerHTML = '';
+  CONFIG.level.forEach((l, k) => {
+    const b = document.createElement('button');
+    const warnt = wechselWunsch && wechselWunsch.id === l.id;
+    b.className = 'levelKnopf' + (l === spiel.level ? ' aktuell' : '') + (warnt ? ' warnung' : '');
+    const bw = best[l.id];
+    const bestText = bw ? `Best: Welle ${bw.welle} · ${bw.punkte.toLocaleString('de-DE')} Punkte` : 'Noch nicht gespielt';
+    b.innerHTML = `<span class="nr">${k + 1}</span><span><b>${l.name}</b> · ${l.wellen.anzahl} Wellen</span>` +
+      `<small>${warnt ? 'Die laufende Runde geht verloren. Zum Wechseln noch einmal tippen.' : l.text}</small>` +
+      `<span class="best">${bestText}</span>`;
+    b.addEventListener('click', () => waehleLevel(l.id));
+    elListe.appendChild(b);
+  });
+}
+
+// In laufender Runde: zweimal innerhalb von 3 s drücken (wie beim Neustart).
+function waehleLevel(id) {
+  const jetzt = performance.now();
+  if (spiel.zustand === 'läuft' && !(wechselWunsch && wechselWunsch.id === id && jetzt - wechselWunsch.zeit < 3000)) {
+    wechselWunsch = { id, zeit: jetzt };
+    zeigeLevelListe();
+    return;
+  }
+  starteLevel(id);
+}
+
+function zeigeSieg() {
+  siegGezeigt = true;
+  document.getElementById('siegText').textContent =
+    `Alle ${spiel.wellenAnzahl} Wellen geschafft · ${spiel.punkte.toLocaleString('de-DE')} Punkte · ${spiel.leben} Leben übrig`;
+  elSieg.classList.add('offen');
 }
 
 kWelle.addEventListener('click', naechsteWelle);
 kPause.addEventListener('click', umschaltenPause);
 kTempo.addEventListener('click', umschaltenTempo);
 kNeu.addEventListener('click', neustart);
+document.getElementById('kLevel').addEventListener('click', () => oeffneMenue());
+kMenueZu.addEventListener('click', schliesseMenue);
+document.getElementById('kWeiter').addEventListener('click', () => {
+  const r = spiel.weiterspielen();
+  if (!r.ok) meldung(r.grund);
+  schliesseFenster();
+});
+document.getElementById('kNochmal').addEventListener('click', () => starteLevel(spiel.level.id));
+document.getElementById('kSiegLevel').addEventListener('click', () => oeffneMenue());
 
 // ---------- Maus und Touch (Pointer Events) ----------
 function mausPos(e) {
@@ -1241,14 +1788,22 @@ canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (!touchModu
 // Handy gesperrt oder App gewechselt: Spiel anhalten.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && spiel.zustand === 'läuft' && !pausiert) umschaltenPause();
+  if (document.hidden) merkeBestwert();
 });
+window.addEventListener('pagehide', merkeBestwert);
 
 // ---------- Tastatur ----------
 window.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
+  // Offenes Fenster: nur Escape schließt das Menü, sonst keine Spieltasten.
+  if (menueOffen || elSieg.classList.contains('offen')) {
+    if (k === 'escape' && menueOffen) schliesseMenue();
+    return;
+  }
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= TYPEN.length) waehleBauTyp(TYPEN[n - 1]);
+  if (k === 'l') oeffneMenue();
+  else if (n >= 1 && n <= TYPEN.length) waehleBauTyp(TYPEN[n - 1]);
   else if (k === 'escape') abbrechen();
   else if (k === ' ') { e.preventDefault(); umschaltenPause(); }
   else if (k === 'f') umschaltenTempo();
@@ -1262,12 +1817,19 @@ let zuletzt = performance.now();
 function bild(jetzt) {
   const dt = Math.min((jetzt - zuletzt) / 1000, 0.1);
   zuletzt = jetzt;
-  if (!pausiert) spiel.aktualisiere(dt * tempo);
+  // Offenes Level-Menü hält das Spiel an.
+  if (!pausiert && !menueOffen) spiel.aktualisiere(dt * tempo);
+  if (spiel.zustand !== letzterZustand) {
+    letzterZustand = spiel.zustand;
+    if (spiel.zustand === 'verloren' || spiel.zustand === 'gewonnen') merkeBestwert();
+  }
+  if (spiel.zustand === 'gewonnen' && !siegGezeigt && !menueOffen) zeigeSieg();
   if (gewaehlt && !spiel.tuerme.includes(gewaehlt)) gewaehlt = null;
   zeichne();
   aktualisiereLeiste();
   requestAnimationFrame(bild);
 }
+oeffneMenue(true);
 requestAnimationFrame(bild);
 })();
 </script>
